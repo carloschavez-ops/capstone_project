@@ -82,8 +82,11 @@ def snapshot_details(database_path):
         counted = CORE_TABLES | ({"recetas_consumo", "movimientos_stock", "pagos"} & tables)
         counts = {table: connection.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0] for table in sorted(counted)}
         images = set()
-        for table in ("pizzas", "menu_items"):
-            for (image,) in connection.execute(f"SELECT imagen FROM {table}"):
+        image_columns = [("pizzas", "imagen"), ("menu_items", "imagen")]
+        if "foto_perfil" in {row[1] for row in connection.execute("PRAGMA table_info(usuarios)")}:
+            image_columns.append(("usuarios", "foto_perfil"))
+        for table, column in image_columns:
+            for (image,) in connection.execute(f"SELECT {column} FROM {table}"):
                 if image and image.startswith("/api/uploads/"):
                     name = image.removeprefix("/api/uploads/")
                     if not name or PurePosixPath(name).name != name or "\\" in name:

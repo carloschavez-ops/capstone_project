@@ -9,11 +9,13 @@ from modelos import db
 TRANSITIONS = {"recibido": "en_preparacion", "en_preparacion": "listo", "listo": "entregado", "entregado": "pagado"}
 
 
-def transition_order(code, state, reason=""):
+def transition_order(code, state, reason="", *, table_only=False):
     begin_write()
     order = PedidoDB.query.filter_by(codigo=code).populate_existing().first()
     if order is None:
         raise LookupError("No se encontró ese pedido.")
+    if table_only and (order.tipo_entrega != "comer_local" or not (order.numero_mesa or "").strip()):
+        raise LookupError("No se encontró esa comanda de mesa.")
     if state == order.estado:
         return order
     if state == "anulado":

@@ -30,9 +30,9 @@ from data import (
 from menu_data import CATEGORY_ORDER, MENU_ITEMS, OBSOLETE_MENU_ITEM_IDS
 from inventory_data import INVENTORY_CATEGORIES, INVENTORY_ITEMS
 from modelos import IngredienteDB, MenuItemDB, PizzaDB, db
-from backend.models import ConfiguracionDB, InventarioDB, MermaDB, PedidoDB, UsuarioDB
+from backend.models import ConfiguracionDB, InventarioDB, MermaDB, PedidoDB, UsuarioDB, utc_iso
 from backend import audit  # Registra auditoría ORM en la misma transacción.
-from backend.permissions import current_user, install_permissions, operational_permission, permission_error, ROLE_PERMISSIONS
+from backend.permissions import ROLE_PERMISSIONS, WAITER_EMAIL, current_user, install_permissions, operational_permission, permission_error
 from backend.inventory_models import PagoDB, MovimientoStockDB, RecetaConsumoDB
 from backend.security import IntentoAccesoDB, login_limit, record_login, start_session
 
@@ -312,7 +312,9 @@ def create_app(database_uri=None, config=None):
         if "rol" not in user_columns:
             with db.engine.begin() as connection:
                 connection.execute(text("ALTER TABLE usuarios ADD COLUMN rol VARCHAR(20) NOT NULL DEFAULT 'cliente'"))
-        for column_name, column_type in {"activo": "BOOLEAN NOT NULL DEFAULT 1", "session_version": "INTEGER NOT NULL DEFAULT 1"}.items():
+        for column_name, column_type in {"activo": "BOOLEAN NOT NULL DEFAULT 1",
+                                        "session_version": "INTEGER NOT NULL DEFAULT 1",
+                                        "foto_perfil": "VARCHAR(300) NOT NULL DEFAULT ''"}.items():
             if column_name not in user_columns:
                 with db.engine.begin() as connection:
                     connection.execute(text(f"ALTER TABLE usuarios ADD COLUMN {column_name} {column_type}"))
@@ -329,6 +331,8 @@ def create_app(database_uri=None, config=None):
             "entregado_en": "DATETIME",
             "pagado_en": "DATETIME",
             "usuario_id": "INTEGER",
+            "mesero_id": "INTEGER",
+            "mesero_nombre": "VARCHAR(120) NOT NULL DEFAULT ''",
             "invitado_token": "VARCHAR(80)",
             "stock_estado": "VARCHAR(20) NOT NULL DEFAULT 'legacy'",
             "plan_consumo_json": "TEXT NOT NULL DEFAULT '[]'",
@@ -390,7 +394,7 @@ def create_app(database_uri=None, config=None):
         db.session.commit()
 
         admin_email = os.environ.get("PIZZA_PRONTO_ADMIN_EMAIL", ADMIN_EMAIL).strip().lower()
-        admin = UsuarioDB.query.filter_by(rol="admin").first() if production else UsuarioDB.query.filter_by(email=admin_email).first()
+        admin = UsuarioDB.query.filter_by(rol="admin").first()
         if admin is None:
             admin_password = os.environ.get("PIZZA_PRONTO_ADMIN_PASSWORD") or ("" if production else app.config.get("BOOTSTRAP_ADMIN_PASSWORD") or secrets.token_urlsafe(18))
             if len(admin_password) < (12 if production else 8):
@@ -433,6 +437,8 @@ def create_app(database_uri=None, config=None):
     from backend.reports import reports
     app.register_blueprint(recipes)
     app.register_blueprint(reports)
+    from backend.profile import profile
+    app.register_blueprint(profile)
 
     def auth_response(user=None, mode="account"):
         profile = user.to_dict() if user else {"nombre": "Invitado", "email": None}
@@ -522,7 +528,7 @@ def create_app(database_uri=None, config=None):
             return jsonify({"error": "Escribe un correo electrónico válido."}), 400
         if len(password) < 8:
             return jsonify({"error": "La contraseña debe tener al menos 8 caracteres."}), 400
-        if UsuarioDB.query.filter(db.func.lower(UsuarioDB.email) == email).first():
+        if email == WAITER_EMAIL or UsuarioDB.query.filter(db.func.lower(UsuarioDB.email) == email).first():
             return jsonify({"error": "Ya existe una cuenta con ese correo."}), 409
 
         user = UsuarioDB(nombre=name, email=email, password_hash=generate_password_hash(password))
@@ -692,10 +698,68 @@ def create_app(database_uri=None, config=None):
         estimates = estimate_order_queue(orders)
         result = []
         for order in reversed(orders):
-            order_data = order.to_dict()
+            order_data = order.to_internal_dict()
             order_data["estimado_minutos"] = estimates.get(order.id)
             result.append(order_data)
         return jsonify({"pedidos": result, "tiempos": {"inicio_segundos": app.config["PREPARATION_START_DELAY_SECONDS"], "minutos_por_pizza": app.config["MINUTOS_POR_PIZZA"]}})
+
+    @app.get("/api/mesero/pedidos")
+    def waiter_orders():
+        error = permission_error("pedidos.listos.mesa")
+        if error:
+            return error
+        table_orders = PedidoDB.query.filter_by(tipo_entrega="comer_local").filter(
+            db.func.trim(PedidoDB.numero_mesa) != ""
+        )
+
+        def ticket(order):
+            result = {
+                "codigo": order.codigo,
+                "numero_mesa": order.numero_mesa,
+                "listo_en": utc_iso(order.listo_en),
+                "items": [{
+                    "nombre": item["nombre"],
+                    "cantidad": item.get("cantidad", 1),
+                    "tamano": item.get("tamano"),
+                } for item in json.loads(order.items_json)],
+            }
+            if order.mesero_nombre:
+                result["mesero_nombre"] = order.mesero_nombre
+            return result
+
+        ready = table_orders.filter_by(estado="listo").order_by(
+            db.func.coalesce(PedidoDB.listo_en, PedidoDB.creado_en), PedidoDB.id
+        )
+        result = {"pedidos": [ticket(order) for order in ready]}
+        if request.args.get("incluir_historial") == "1":
+            closed_at = db.func.coalesce(PedidoDB.pagado_en, PedidoDB.entregado_en, PedidoDB.listo_en, PedidoDB.creado_en)
+            closed = table_orders.filter(PedidoDB.estado.in_(("entregado", "pagado"))).order_by(
+                closed_at.desc(), PedidoDB.id.desc()
+            ).limit(20)
+            result["historial"] = [{
+                **ticket(order),
+                "estado": order.estado,
+                "cerrado_en": utc_iso(order.pagado_en or order.entregado_en),
+            } for order in closed]
+        response = jsonify(result)
+        response.cache_control.no_store = True
+        return response
+
+    @app.post("/api/mesero/pedidos/<codigo>/entregar")
+    def deliver_waiter_order(codigo):
+        error = permission_error("pedidos.entregar.mesa")
+        if error:
+            return error
+        from backend.order_service import transition_order
+        try:
+            order = transition_order(codigo, "entregado", table_only=True)
+        except LookupError as error:
+            db.session.rollback()
+            return jsonify({"error": str(error)}), 404
+        except ValueError:
+            db.session.rollback()
+            return jsonify({"error": "La comanda debe estar lista para registrar la entrega."}), 409
+        return jsonify({"codigo": order.codigo, "estado": order.estado})
 
     @app.get("/api/admin/dashboard")
     def admin_dashboard():
@@ -962,6 +1026,8 @@ def create_app(database_uri=None, config=None):
         from backend.order_service import transition_order
         from backend.inventory import StockError
         values = request.get_json(silent=True) or {}
+        if values.get("estado") == "anulado" and values.get("confirmar_anulacion") is not True:
+            return jsonify({"error": "Confirma la advertencia de anulación antes de continuar."}), 400
         try:
             order = transition_order(codigo, values.get("estado"), values.get("motivo", ""))
         except LookupError as error:
@@ -973,7 +1039,7 @@ def create_app(database_uri=None, config=None):
         except ValueError as error:
             db.session.rollback()
             return jsonify({"error": str(error)}), 400
-        return jsonify({"pedido": order.to_dict()})
+        return jsonify({"pedido": order.to_internal_dict()})
 
     @app.get("/api/admin/inventory")
     def admin_inventory():
@@ -1261,11 +1327,14 @@ def create_app(database_uri=None, config=None):
     def create_order():
         if not has_valid_session():
             return jsonify({"error": "Inicia sesión o continúa como invitado para pedir."}), 401
+        account = current_account()
         payload = request.get_json(silent=True) or {}
         customer = payload.get("cliente") or {}
         customer, customer_error = normalize_customer(customer)
         if customer_error:
             return jsonify({"error": customer_error}), 400
+        if account and account.rol == "mesero" and customer["tipo_entrega"] != "comer_local":
+            return jsonify({"error": "Selecciona comer en local y la mesa del cliente para tomar la comanda."}), 400
         name = customer["nombre"]
         phone = customer["telefono"]
         delivery_type = customer["tipo_entrega"]
@@ -1390,8 +1459,11 @@ def create_app(database_uri=None, config=None):
             order.plan_consumo_json = json.dumps(build_consumption_plan(items))
         except ValueError as recipe_error:
             return jsonify({"error": str(recipe_error)}), 409
-        account = current_account()
         order.usuario_id = account.id if account else None
+        if account and account.rol == "mesero":
+            order.mesero_id = account.id
+            order.mesero_nombre = account.nombre
+            order.canal = "mesero"
         order.invitado_token = session.get("guest_token") if not account else None
         db.session.add(order)
         db.session.commit()

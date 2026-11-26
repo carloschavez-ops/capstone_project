@@ -28,6 +28,7 @@ function formatOrderDate(value) {
 
 export default function AdminPanel({ user, onBack, onPizzaCreated }) {
   const isAdmin = user?.rol === 'admin'
+  const canCancel = isAdmin || user?.rol === 'caja'
   const canViewStock = isAdmin || user?.rol === 'cocina'
   const [inventory, setInventory] = useState({ categorias: [], ingredientes: [] })
   const [orders, setOrders] = useState([])
@@ -100,6 +101,34 @@ export default function AdminPanel({ user, onBack, onPizzaCreated }) {
       await loadOrders()
     } catch (requestError) {
       setError(requestError.message)
+    } finally {
+      setUpdatingCode('')
+    }
+  }
+
+  async function cancelOrder(event, order) {
+    event.preventDefault()
+    const reason = (cancelReasons[order.codigo] || '').trim()
+    if (!reason) {
+      setError('Indica el motivo de la anulación.')
+      return
+    }
+    const products = order.items.map((item) => `${item.cantidad} × ${item.nombre}`).join('\n')
+    const location = order.numero_mesa ? `Mesa ${order.numero_mesa}` : order.tipo_entrega.replaceAll('_', ' ')
+    const stockNotice = order.stock_estado === 'legacy'
+      ? 'Este pedido histórico requiere conciliar manualmente el stock.'
+      : 'Se devolverán al inventario las cantidades descontadas de este pedido.'
+    if (!window.confirm(`¿Confirmas la anulación de ${order.codigo}?\n${location}\n${products}\nTotal S/ ${Number(order.total).toFixed(2)}\nMotivo: ${reason}\n\n${stockNotice}`)) return
+    setUpdatingCode(order.codigo)
+    setError('')
+    try {
+      await apiJson(`/api/admin/orders/${encodeURIComponent(order.codigo)}`, {
+        method: 'PATCH',
+        body: { estado: 'anulado', motivo: reason, confirmar_anulacion: true },
+      })
+      await loadOrders()
+    } catch (failure) {
+      setError(failure.message)
     } finally {
       setUpdatingCode('')
     }
@@ -204,16 +233,17 @@ export default function AdminPanel({ user, onBack, onPizzaCreated }) {
                       <strong>{order.cliente}</strong><a href={`tel:${order.telefono}`}>{order.telefono}</a>
                       <span>{order.tipo_entrega === 'delivery' ? 'Delivery' : order.tipo_entrega === 'retiro_local' ? 'Retiro en local' : `Mesa ${order.numero_mesa}`}</span>
                     </div>
+                    {order.mesero_nombre && <p className="admin-order-address">Pedido tomado por {order.mesero_nombre}</p>}
                     {order.tipo_entrega === 'delivery' && <p className="admin-order-address">{order.direccion}{order.referencia ? ` · ${order.referencia}` : ''}</p>}
                     <ul className="admin-order-items">
                       {order.items.map((item, index) => <li key={`${item.nombre}-${index}`}><span>{item.cantidad} × {item.nombre} <small>{item.tamano}</small></span><strong>S/ {Number(item.total).toFixed(2)}</strong></li>)}
                     </ul>
                     {order.problema_preparacion && <p role="alert" className="admin-error">{order.problema_preparacion}</p>}
                     {order.motivo_anulacion && <p>Anulado: {order.motivo_anulacion}</p>}
-                    {isAdmin && ['recibido', 'en_preparacion', 'listo'].includes(order.estado) && <details className="ops-panel"><summary>Anular pedido</summary><form className="ops-form" onSubmit={async (e) => {
-                      e.preventDefault(); setUpdatingCode(order.codigo)
-                      try { await apiJson(`/api/admin/orders/${encodeURIComponent(order.codigo)}`, { method: 'PATCH', body: { estado: 'anulado', motivo: cancelReasons[order.codigo] || '' } }); await loadOrders() } catch (failure) { setError(failure.message) } finally { setUpdatingCode('') }
-                    }}><label>Motivo de anulación<input required maxLength={500} value={cancelReasons[order.codigo] || ''} onChange={(e) => setCancelReasons({ ...cancelReasons, [order.codigo]: e.target.value })} /></label><button disabled={updatingCode === order.codigo}>Anular y revertir consumo</button></form></details>}
+                    {canCancel && ['recibido', 'en_preparacion', 'listo'].includes(order.estado) && <details className="ops-panel"><summary>Anular pedido</summary><form className="ops-form" onSubmit={(event) => cancelOrder(event, order)}>
+                      <label>Motivo de anulación<input required maxLength={500} value={cancelReasons[order.codigo] || ''} onChange={(e) => setCancelReasons({ ...cancelReasons, [order.codigo]: e.target.value })} /></label>
+                      <button disabled={Boolean(updatingCode)}>Revisar anulación</button>
+                    </form></details>}
                     <div className="admin-order-bottom">
                       <div className="admin-order-total"><span>{itemCount} {itemCount === 1 ? 'artículo' : 'artículos'} · {order.metodo_pago}</span><strong>S/ {Number(order.total).toFixed(2)}</strong></div>
                       {order.estado === 'pagado' ? <span className="order-paid"><Check size={15} /> Pago registrado</span> : <div className="admin-order-controls">

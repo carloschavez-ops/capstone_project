@@ -25,6 +25,8 @@ services:
         sync: false
       - key: PIZZA_PRONTO_CAJA_PASSWORD
         sync: false
+      - key: PIZZA_PRONTO_MESERO_PASSWORD
+        sync: false
       - key: PIZZA_PRONTO_DATA_DIR
         value: /var/data
       - key: PIZZA_PRONTO_UPLOAD_DIR

@@ -17,7 +17,7 @@ from modelos import db
 from backend.audit import write_audit
 from backend.models import UsuarioDB
 from backend.operations_models import AuditoriaDB, MedicionDB, PilotoDB, ResultadoPilotoDB, iso, utcnow
-from backend.permissions import ROLE_PERMISSIONS, current_user, permission_error
+from backend.permissions import ROLE_PERMISSIONS, STAFF_ROLES, WAITER_EMAIL, current_user, permission_error
 from backend.backups import backup_path, create_backup, list_backups, verify_backup
 
 
@@ -109,7 +109,8 @@ def permission_matrix():
 @operations.get("/staff")
 @requires("personal.gestionar")
 def staff_list():
-    return jsonify({"usuarios": [user.to_dict() for user in UsuarioDB.query.filter(UsuarioDB.rol.in_(["admin", "cocina", "caja"])).order_by(UsuarioDB.id).all()], "roles": ROLE_PERMISSIONS})
+    users = UsuarioDB.query.filter(UsuarioDB.rol.in_(("admin", *STAFF_ROLES))).order_by(UsuarioDB.id).all()
+    return jsonify({"usuarios": [user.to_dict() for user in users], "roles": ROLE_PERMISSIONS})
 
 
 @operations.post("/staff")
@@ -120,8 +121,10 @@ def staff_create():
     email = required_text(data, "email", 254).lower()
     password = required_text(data, "password", 256)
     role = data.get("rol")
-    if role not in {"cocina", "caja"}:
-        raise ValueError("Elige cocina o caja para la cuenta individual.")
+    if role not in STAFF_ROLES:
+        raise ValueError("Elige cocina, caja o mesero para la cuenta individual.")
+    if email == WAITER_EMAIL and role != "mesero":
+        raise ValueError("Ese correo está reservado para la cuenta de mesero.")
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         raise ValueError("Escribe un correo válido.")
     if len(password) < 12:
@@ -136,12 +139,16 @@ def staff_create():
 @requires("personal.gestionar")
 def staff_update(user_id):
     user = db.session.get(UsuarioDB, user_id)
-    if not user or user.rol not in {"cocina", "caja"}:
-        return jsonify({"error": "Solo se modifican cuentas operativas de cocina y caja."}), 404
+    if not user or user.rol not in STAFF_ROLES:
+        return jsonify({"error": "Solo se modifican cuentas operativas de cocina, caja y mesero."}), 404
     data = payload()
     role = data.get("rol", user.rol)
-    if role not in {"cocina", "caja"}:
-        raise ValueError("El rol operativo debe ser cocina o caja.")
+    if role not in STAFF_ROLES:
+        raise ValueError("El rol operativo debe ser cocina, caja o mesero.")
+    if user.email.lower() == WAITER_EMAIL and user.rol == "mesero" and role != "mesero":
+        raise ValueError("Ese correo está reservado para la cuenta de mesero.")
+    if user.rol == "mesero" and role != "mesero" and not data.get("password"):
+        raise ValueError("Configura una contraseña nueva de al menos 12 caracteres al cambiar esta función.")
     user.nombre = required_text(data, "nombre", 120) if "nombre" in data else user.nombre
     user.rol = role
     user.activo = boolean(data, "activo", user.activo)

@@ -1,0 +1,97 @@
+.site-header.waiter-header,
+.site-header.waiter-menu-header {
+  height: auto;
+  min-height: 76px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.waiter-menu-header .header-actions {
+  margin-left: auto;
+}
+
+.waiter-back-to-orders {
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid var(--green);
+  background: transparent;
+  color: var(--green);
+  cursor: pointer;
+}
+
+.waiter-orders-heading {
+  align-items: center;
+}
+
+.waiter-history {
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
+.waiter-empty {
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.waiter-tickets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  align-items: start;
+  gap: 16px;
+}
+
+.waiter-ticket {
+  min-width: 0;
+  border-left-color: #648568;
+}
+
+.waiter-ticket header,
+.waiter-ticket-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.waiter-ticket h3 {
+  margin: 0;
+  font: 500 24px var(--serif);
+  overflow-wrap: anywhere;
+}
+
+.waiter-ticket-meta {
+  margin: 8px 0 0;
+  color: var(--green);
+  font-size: 12px;
+}
+
+.waiter-ticket .admin-order-items {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.waiter-ticket .admin-order-items li,
+.waiter-ticket .admin-order-items strong {
+  font-size: 14px;
+}
+
+.waiter-ticket .admin-order-items li > span {
+  overflow-wrap: anywhere;
+}
+
+.waiter-ticket .admin-order-items small,
+.waiter-ticket .order-status {
+  font-size: 11px;
+}
+
+.waiter-deliver {
+  min-height: 42px;
+  margin-top: 14px;
+  font-size: 13px;
+}

@@ -78,6 +78,42 @@ class StaffBootstrapTests(unittest.TestCase):
             self.assertEqual(UsuarioDB.query.count(), 3)
         self.assertEqual(kitchen_file.read_bytes(), saved_password)
 
+    def test_waiter_is_created_on_an_existing_install_and_keeps_its_credentials(self):
+        previous = self.start()
+        guest = previous.test_client()
+        csrf = guest.get("/api/auth/csrf", base_url="https://localhost").get_json()["csrf_token"]
+        response = guest.post("/api/auth/register", base_url="https://localhost",
+                              headers={"X-CSRF-Token": csrf},
+                              json={"nombre": "Cliente", "email": "PIZZAMESERO@gmail.com", "password": "cliente-prueba"})
+        self.assertEqual(response.status_code, 409)
+        password = "prueba-2026"
+        with patch.dict(os.environ, {"PIZZA_PRONTO_MESERO_PASSWORD": password}):
+            current = self.start()
+        _, response = self.login(current, "pizzamesero@gmail.com", password)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["user"]["rol"], "mesero")
+        with current.app_context():
+            waiter = UsuarioDB.query.filter_by(rol="mesero").one()
+            self.assertNotEqual(waiter.password_hash, password)
+            original = waiter.id, waiter.password_hash
+        with patch.dict(os.environ, {"PIZZA_PRONTO_MESERO_PASSWORD": "otra-clave-de-entorno"}):
+            restarted = self.start()
+        with restarted.app_context():
+            waiter = UsuarioDB.query.filter_by(rol="mesero").one()
+            self.assertEqual((waiter.id, waiter.password_hash), original)
+
+    def test_existing_waiter_email_is_never_promoted_automatically(self):
+        previous = self.start()
+        with previous.app_context():
+            db.session.add(UsuarioDB(nombre="Cliente", email="PizzaMesero@gmail.com", rol="cliente",
+                                    password_hash=generate_password_hash("cliente-de-prueba")))
+            db.session.commit()
+        with patch.dict(os.environ, {"PIZZA_PRONTO_MESERO_PASSWORD": "prueba-2026"}):
+            current = self.start()
+        with current.app_context():
+            self.assertEqual(UsuarioDB.query.filter_by(email="PizzaMesero@gmail.com").one().rol, "cliente")
+            self.assertEqual(UsuarioDB.query.filter_by(rol="mesero").count(), 0)
+
     def test_existing_accounts_stay_intact_and_only_missing_role_is_created(self):
         # Simula la base de una versión anterior con administrador y cocina.
         previous = self.start(f"sqlite:///{(self.data / 'pizza_pronto.db').as_posix()}")
@@ -97,6 +133,26 @@ class StaffBootstrapTests(unittest.TestCase):
         self.assertFalse((self.data / ".caja-password").exists())
         _, response = self.login(current, "caja@example.com", "clave-caja-del-local")
         self.assertEqual(response.status_code, 200)
+
+    def test_profile_email_changes_are_preserved_after_restart(self):
+        with patch.dict(os.environ, {"PIZZA_PRONTO_MESERO_PASSWORD": "clave-mesero-prueba"}):
+            app = self.start()
+            for email, password, new_email in (
+                ("pizzapronto@gmail.com", self.environment["PIZZA_PRONTO_ADMIN_PASSWORD"], "admin.nuevo@example.com"),
+                ("pizzamesero@gmail.com", "clave-mesero-prueba", "mesero.nuevo@example.com"),
+            ):
+                client, response = self.login(app, email, password)
+                self.assertEqual(response.status_code, 200)
+                csrf = client.get("/api/auth/csrf", base_url="https://localhost").get_json()["csrf_token"]
+                response = client.patch("/api/profile", base_url="https://localhost",
+                                        headers={"X-CSRF-Token": csrf},
+                                        json={"email": new_email, "password_actual": password, "confirmar_cambios": True})
+                self.assertEqual(response.status_code, 200, response.get_json())
+            restarted = self.start()
+            with restarted.app_context():
+                self.assertEqual(UsuarioDB.query.count(), 4)
+                self.assertEqual(UsuarioDB.query.filter_by(rol="admin").one().email, "admin.nuevo@example.com")
+                self.assertEqual(UsuarioDB.query.filter_by(rol="mesero").one().email, "mesero.nuevo@example.com")
 
     def test_existing_client_email_is_never_promoted(self):
         previous = self.start(f"sqlite:///{(self.data / 'pizza_pronto.db').as_posix()}")

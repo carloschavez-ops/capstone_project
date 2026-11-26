@@ -3,6 +3,8 @@ import { ArrowDown, ArrowRight, Banknote, Check, ChefHat, ChevronDown, CirclePlu
 import AuthScreen from './AuthScreen.jsx'
 import GuestEntryForm from './GuestEntryForm.jsx'
 import AdminPanel from './AdminPanel.jsx'
+import WaiterPanel from './WaiterPanel.jsx'
+import ProfilePanel, { ProfileButton } from './ProfilePanel.jsx'
 import { apiFetch as fetch } from './api.js'
 import PizzaEditDialog from './PizzaEditDialog.jsx'
 import PizzaCreateForm from './PizzaCreateForm.jsx'
@@ -22,6 +24,22 @@ const readCart = () => {
   }
 }
 
+function CartProductImage({ item, catalog }) {
+  const product = item.menu_item_id
+    ? catalog?.menu_items?.find((entry) => entry.id === item.menu_item_id)
+    : catalog?.pizzas?.find((entry) => entry.id === item.pizza_id)
+  return (
+    <div className="cart-product-image">
+      <ProductVisual
+        image={product?.imagen || item.imagen}
+        categoria={product?.categoria || item.categoria || 'Pizzas'}
+        alt={item.nombre}
+        medida={product?.subcategoria || item.subcategoria}
+      />
+    </div>
+  )
+}
+
 export default function App() {
   const [user, setUser] = useState(null)
   const [authReady, setAuthReady] = useState(false)
@@ -29,6 +47,8 @@ export default function App() {
   const [authBusy, setAuthBusy] = useState(false)
   const [authError, setAuthError] = useState('')
   const [adminPanelOpen, setAdminPanelOpen] = useState(false)
+  const [waiterMenuOpen, setWaiterMenuOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
   const [editingProduct, setEditingProduct] = useState(null)
   const [catalog, setCatalog] = useState(null)
   const [catalogError, setCatalogError] = useState('')
@@ -54,7 +74,7 @@ export default function App() {
   const noticeTimer = useRef(null)
 
   useEffect(() => {
-    const expire = () => { setUser(null); setBuilder(null); setOrder(null); setCartOpen(false); setEditingProduct(null); setAdminPanelOpen(false); setAuthError('Tu sesión venció. Vuelve a ingresar.'); setAuthMode('login') }
+    const expire = () => { setUser(null); setBuilder(null); setOrder(null); setCartOpen(false); setEditingProduct(null); setAdminPanelOpen(false); setProfileOpen(false); setAuthError('Tu sesión venció. Vuelve a ingresar.'); setAuthMode('login') }
     window.addEventListener('pizza-session-expired', expire)
     return () => window.removeEventListener('pizza-session-expired', expire)
   }, [])
@@ -67,7 +87,11 @@ export default function App() {
         if (!active) return
         if (result.authenticated) {
           setUser(result.user)
-          if (result.mode === 'account') setCustomer((current) => ({ ...current, nombre: result.user.nombre }))
+          if (result.mode === 'account') setCustomer((current) => ({
+            ...current,
+            nombre: result.user.rol === 'mesero' ? '' : result.user.nombre,
+            tipo_entrega: result.user.rol === 'mesero' ? 'comer_local' : current.tipo_entrega,
+          }))
           if (result.mode === 'guest' && result.cliente) setCustomer(result.cliente)
         }
         setAuthReady(true)
@@ -154,6 +178,8 @@ export default function App() {
       key: `${Date.now()}-${Math.random()}`,
       pizza_id: builder.id || null,
       nombre: builder.nombre,
+      imagen: builder.imagen,
+      categoria: 'Pizzas',
       tamano_id: size,
       ingredientes: [...ingredients],
       cantidad: 1,
@@ -200,6 +226,8 @@ export default function App() {
         key: `${Date.now()}-${Math.random()}`,
         pizza_id: pizza.id,
         nombre: pizza.nombre,
+        imagen: pizza.imagen,
+        categoria: 'Pizzas',
         tamano_id: 'personal',
         ingredientes: [...pizza.ingredientes],
         cantidad: 1,
@@ -241,6 +269,9 @@ export default function App() {
       setCart([])
       setCheckout(false)
       setCashTendered('')
+      if (user.rol === 'mesero') {
+        setCustomer({ nombre: '', telefono: '', tipo_entrega: 'comer_local', direccion: '', referencia: '', dni_ruc: '', numero_mesa: '' })
+      }
     } catch (error) {
       setNotice(error.message)
     } finally {
@@ -269,7 +300,14 @@ export default function App() {
       if (!response.ok) throw new Error(result.error || 'No se pudo iniciar la sesión.')
       setUser(result.user)
       if (result.mode === 'guest') setCustomer(result.cliente)
-      if (result.mode === 'account') setCustomer((current) => ({ ...current, nombre: result.user.nombre }))
+      if (result.mode === 'account') {
+        setWaiterMenuOpen(false)
+        setCustomer((current) => ({
+          ...current,
+          nombre: result.user.rol === 'mesero' ? '' : result.user.nombre,
+          tipo_entrega: result.user.rol === 'mesero' ? 'comer_local' : current.tipo_entrega,
+        }))
+      }
     } catch (error) {
       setAuthError(error.message)
     } finally {
@@ -287,7 +325,23 @@ export default function App() {
       setCheckout(false)
       setAuthMode('login')
       setAdminPanelOpen(false)
+      setWaiterMenuOpen(false)
+      setProfileOpen(false)
     }
+  }
+
+  function saveProfile(updated) {
+    setCustomer((current) => user.rol === 'cliente' && current.nombre === user.nombre
+      ? { ...current, nombre: updated.nombre }
+      : current)
+    setUser(updated)
+  }
+
+  function exitProfile() {
+    setProfileOpen(false)
+    setAdminPanelOpen(false)
+    setWaiterMenuOpen(true)
+    window.requestAnimationFrame(() => document.getElementById('carta')?.scrollIntoView())
   }
 
   async function refreshAdminCatalog() {
@@ -371,14 +425,23 @@ export default function App() {
     />
   }
 
+  if (profileOpen && user.id) {
+    return <ProfilePanel user={user} onSaved={saveProfile} onExit={exitProfile} />
+  }
+
+  if (user.rol === 'mesero' && !waiterMenuOpen) {
+    return <WaiterPanel user={user} onProfile={() => setProfileOpen(true)} onLogout={logout} onMenu={() => setWaiterMenuOpen(true)} />
+  }
+
   return (
     <>
       <DialogAccessibility />
       <a className="skip-link" href="#inicio">Saltar al contenido</a>
-      <header className="site-header">
+      <header className={user.rol === 'mesero' ? 'site-header waiter-menu-header' : 'site-header'}>
         <a className="brand" href="#inicio" aria-label="Pizza Pronto Italiana, inicio"><img className="brand-logo" src={brandLogo} alt="" /><span className="brand-name">Pizza Pronto <span className="brand-italiana">Italiana</span></span></a>
         <nav className="main-nav" aria-label="Navegación principal"><button onClick={() => setAdminPanelOpen(false)}>La carta</button><a href="#nosotros">Nuestra cocina</a>{['admin', 'cocina', 'caja'].includes(user.rol) && <button className={adminPanelOpen ? 'nav-admin active' : 'nav-admin'} onClick={() => setAdminPanelOpen(true)}>{user.rol === 'admin' ? 'Panel admin' : 'Panel de trabajo'}</button>}</nav>
-        <div className="header-actions"><span className="user-greeting">Hola, {user.nombre}</span><button className="logout-button" onClick={logout} aria-label="Cerrar sesión" title="Cerrar sesión"><LogOut size={17} /><span>Salir</span></button><button className="cart-trigger" onClick={() => { setCartOpen(true); setCheckout(false) }} aria-label={`Abrir pedido, ${units} ${units === 1 ? 'producto' : 'productos'}`}><ShoppingBag size={18} /><span>Tu pedido</span><b>{units}</b></button></div>
+        {user.rol === 'mesero' && <button className="waiter-back-to-orders" onClick={() => setWaiterMenuOpen(false)}>Panel de mesero</button>}
+        <div className="header-actions">{user.id ? <ProfileButton user={user} onClick={() => setProfileOpen(true)} /> : <span className="user-greeting">Hola, {user.nombre}</span>}<button className="logout-button" onClick={logout} aria-label="Cerrar sesión" title="Cerrar sesión"><LogOut size={17} /><span>Salir</span></button><button className="cart-trigger" onClick={() => { setCartOpen(true); setCheckout(false) }} aria-label={`Abrir pedido, ${units} ${units === 1 ? 'producto' : 'productos'}`}><ShoppingBag size={18} /><span>Tu pedido</span><b>{units}</b></button></div>
       </header>
 
       <main id="inicio" tabIndex={-1}>
@@ -498,7 +561,7 @@ export default function App() {
                 <div className="cart-items">
                   {cart.map((item) => (
                     <article className="cart-item" key={item.key}>
-                      <div className="cart-item-icon">{item.menu_item_id && !item.es_pizza ? '🍽️' : '🍕'}</div>
+                      <CartProductImage item={item} catalog={catalog} />
                       <div className="cart-item-copy">
                         <strong>{item.nombre}</strong>
                         {(item.tamano_id || item.subcategoria) && <span>{item.tamano_id ? catalog?.tamanos.find((t) => t.id === item.tamano_id)?.nombre : item.subcategoria}</span>}
@@ -529,11 +592,11 @@ export default function App() {
             <form className="checkout-form" onSubmit={placeOrder}>
               <section className="checkout-order-list" aria-label="Resumen del pedido">
                 <div className="checkout-order-heading"><strong>Tu pedido</strong><span>{units} {units === 1 ? 'producto' : 'productos'}</span></div>
-                {cart.map((item) => <div className="checkout-order-line" key={item.key}><span><strong>{item.nombre}</strong><small>{item.tamano_id ? catalog?.tamanos.find((t) => t.id === item.tamano_id)?.nombre : item.subcategoria || item.descripcion || 'Carta'} · {item.cantidad} × {money(item.precio_unitario)}</small></span><b>{money(item.precio_unitario * item.cantidad)}</b></div>)}
+                {cart.map((item) => <div className="checkout-order-line" key={item.key}><CartProductImage item={item} catalog={catalog} /><span><strong>{item.nombre}</strong><small>{item.tamano_id ? catalog?.tamanos.find((t) => t.id === item.tamano_id)?.nombre : item.subcategoria || item.descripcion || 'Carta'} · {item.cantidad} × {money(item.precio_unitario)}</small></span><b>{money(item.precio_unitario * item.cantidad)}</b></div>)}
               </section>
-              <label>Nombre completo<input required autoComplete="name" value={customer.nombre} onChange={(event) => setCustomer({ ...customer, nombre: event.target.value })} /></label>
+              <label>{user.rol === 'mesero' ? 'Nombre del cliente' : 'Nombre completo'}<input required autoComplete="name" value={customer.nombre} onChange={(event) => setCustomer({ ...customer, nombre: event.target.value })} /></label>
               <label>Teléfono<input required autoComplete="tel" inputMode="tel" value={customer.telefono} onChange={(event) => setCustomer({ ...customer, telefono: event.target.value })} /></label>
-              <label>¿Cómo recibes tu pedido?<span className="select-wrap"><select value={customer.tipo_entrega} onChange={(event) => setCustomer({ ...customer, tipo_entrega: event.target.value })}><option value="delivery">Delivery</option><option value="retiro_local">Retiro en local</option><option value="comer_local">Comer en local</option></select><ChevronDown size={16} /></span></label>
+              <label>¿Cómo recibes tu pedido?<span className="select-wrap"><select value={customer.tipo_entrega} onChange={(event) => setCustomer({ ...customer, tipo_entrega: event.target.value })}>{user.rol !== 'mesero' && <><option value="delivery">Delivery</option><option value="retiro_local">Retiro en local</option></>}<option value="comer_local">Comer en local</option></select><ChevronDown size={16} /></span></label>
               {customer.tipo_entrega === 'delivery' && <>
                 <label>Dirección<input required autoComplete="street-address" value={customer.direccion} onChange={(event) => setCustomer({ ...customer, direccion: event.target.value })} /></label>
                 <label>Referencia<input required value={customer.referencia} onChange={(event) => setCustomer({ ...customer, referencia: event.target.value })} /></label>

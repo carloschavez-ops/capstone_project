@@ -10,6 +10,7 @@ from werkzeug.security import generate_password_hash
 
 from backend.inventory import begin_write
 from backend.models import UsuarioDB
+from backend.permissions import WAITER_EMAIL
 from modelos import db
 
 
@@ -60,6 +61,8 @@ def ensure_staff_accounts(directory, logger):
             email = os.environ.get(variable, default_email).strip().lower()
             if len(email) > 254 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
                 raise RuntimeError(f"Configura un correo válido en {variable}.")
+            if email == WAITER_EMAIL:
+                raise RuntimeError(f"El correo indicado en {variable} está reservado para la cuenta de mesero.")
             if UsuarioDB.query.filter(db.func.lower(UsuarioDB.email) == email).first() or any(entry[2] == email for entry in pending):
                 raise RuntimeError(f"El correo inicial de {role} ya está asignado. Configura otro en {variable}.")
             pending.append((role, name, email))
@@ -68,6 +71,18 @@ def ensure_staff_accounts(directory, logger):
             password, path = _initial_password(role, directory)
             db.session.add(UsuarioDB(nombre=name, email=email, rol=role, password_hash=generate_password_hash(password)))
             created.append((role, email, path))
+
+        waiter_password = os.environ.get("PIZZA_PRONTO_MESERO_PASSWORD")
+        if waiter_password and UsuarioDB.query.filter_by(rol="mesero").first() is None:
+            waiter = UsuarioDB.query.filter(db.func.lower(UsuarioDB.email) == WAITER_EMAIL).first()
+            if waiter is None:
+                if not 8 <= len(waiter_password) <= 256 or waiter_password != waiter_password.strip():
+                    raise RuntimeError("Configura PIZZA_PRONTO_MESERO_PASSWORD con 8 a 256 caracteres y sin espacios en los extremos.")
+                db.session.add(UsuarioDB(nombre="Mesero", email=WAITER_EMAIL, rol="mesero",
+                                        password_hash=generate_password_hash(waiter_password)))
+                created.append(("mesero", WAITER_EMAIL, None))
+            elif waiter.rol != "mesero":
+                logger.warning("El correo inicial de mesero (%s) está ocupado por otra cuenta.", WAITER_EMAIL)
         db.session.commit()
     except Exception:
         db.session.rollback()

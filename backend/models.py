@@ -23,13 +23,15 @@ class UsuarioDB(db.Model):
     nombre = db.Column(db.String(120), nullable=False)
     email = db.Column(db.String(254), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(255), nullable=False)
+    foto_perfil = db.Column(db.String(300), nullable=False, default="")
     rol = db.Column(db.String(20), nullable=False, default="cliente")
     activo = db.Column(db.Boolean, nullable=False, default=True)
     session_version = db.Column(db.Integer, nullable=False, default=1)
     creado_en = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
 
     def to_dict(self):
-        return {"id": self.id, "nombre": self.nombre, "email": self.email, "rol": self.rol, "activo": self.activo}
+        return {"id": self.id, "nombre": self.nombre, "email": self.email, "rol": self.rol,
+                "activo": self.activo, "foto_perfil": self.foto_perfil}
 
 
 class InventarioDB(db.Model):
@@ -85,6 +87,8 @@ class PedidoDB(db.Model):
     entregado_en = db.Column(db.DateTime, nullable=True)
     pagado_en = db.Column(db.DateTime, nullable=True)
     usuario_id = db.Column(db.Integer, nullable=True, index=True)
+    mesero_id = db.Column(db.Integer, nullable=True)
+    mesero_nombre = db.Column(db.String(120), nullable=False, default="")
     invitado_token = db.Column(db.String(80), nullable=True)
     stock_estado = db.Column(db.String(20), nullable=False, default="pendiente")
     plan_consumo_json = db.Column(db.Text, nullable=False, default="[]")
@@ -124,6 +128,9 @@ class PedidoDB(db.Model):
             "anulado_en": utc_iso(self.anulado_en),
             "motivo_anulacion": self.motivo_anulacion,
         }
+
+    def to_internal_dict(self):
+        return {**self.to_dict(), "mesero_id": self.mesero_id, "mesero_nombre": self.mesero_nombre}
 
 
 class MermaDB(db.Model):

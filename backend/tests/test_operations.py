@@ -97,6 +97,80 @@ class OperationsTests(unittest.TestCase):
         self.assertEqual(worker.get("/api/admin/orders").status_code, 401)
         self.assertEqual(self.login(worker, user["email"], "otra-clave-segura-456").status_code, 200)
 
+    def test_waiter_only_sees_and_delivers_ready_table_tickets(self):
+        kitchen, _ = self.employee("cocina")
+        cashier, _ = self.employee("caja")
+        waiter, _ = self.employee("mesero")
+        items = [{"nombre": "Pizza Margarita", "cantidad": 2, "tamano": "Familiar", "precio": 25}]
+        with self.app.app_context():
+            for code, delivery_type, table, state in (
+                ("PP-MESA", "comer_local", "8", "en_preparacion"),
+                ("PP-DELIVERY", "delivery", "", "listo"),
+                ("PP-RETIRO", "retiro_local", "", "listo"),
+                ("PP-ENTREGADO", "comer_local", "9", "entregado"),
+                ("PP-SIN-MESA", "comer_local", " ", "listo"),
+            ):
+                db.session.add(PedidoDB(codigo=code, cliente="Cliente de prueba", telefono="999111222",
+                                        tipo_entrega=delivery_type, numero_mesa=table, dni_ruc="12345678",
+                                        metodo_pago="efectivo", items_json=json.dumps(items), subtotal=50,
+                                        delivery=0, total=50, estado=state))
+            db.session.commit()
+
+        endpoint = "/api/mesero/pedidos"
+        delivery_endpoint = f"{endpoint}/PP-MESA/entregar"
+        self.assertEqual(self.app.test_client().get(endpoint).status_code, 401)
+        self.assertEqual(kitchen.get(endpoint).status_code, 403)
+        self.assertEqual(waiter.get(endpoint).get_json(), {"pedidos": []})
+        self.assertEqual(self.app.test_client().post(delivery_endpoint).status_code, 401)
+        self.assertEqual(kitchen.post(delivery_endpoint).status_code, 403)
+        self.assertEqual(waiter.post(delivery_endpoint).status_code, 409)
+        for code in ("PP-DELIVERY", "PP-RETIRO", "PP-SIN-MESA"):
+            self.assertEqual(waiter.post(f"{endpoint}/{code}/entregar").status_code, 404)
+
+        self.assertEqual(kitchen.patch("/api/admin/orders/PP-MESA", json={"estado": "listo"}).status_code, 200)
+        result = waiter.get(endpoint)
+        self.assertEqual(result.status_code, 200)
+        self.assertTrue(result.cache_control.no_store)
+        ticket, = result.get_json()["pedidos"]
+        self.assertEqual(set(ticket), {"codigo", "numero_mesa", "listo_en", "items"})
+        self.assertEqual((ticket["codigo"], ticket["numero_mesa"]), ("PP-MESA", "8"))
+        self.assertTrue(ticket["listo_en"])
+        self.assertEqual(ticket["items"], [{"nombre": "Pizza Margarita", "cantidad": 2, "tamano": "Familiar"}])
+
+        self.assertEqual(waiter.get("/api/admin/orders").status_code, 403)
+        self.assertEqual(waiter.get("/api/admin/staff").status_code, 403)
+        self.assertEqual(waiter.get("/api/orders/PP-MESA").status_code, 404)
+        self.assertEqual(waiter.post("/api/orders", json={}).status_code, 400)
+        self.assertEqual(waiter.patch("/api/admin/orders/PP-MESA", json={"estado": "entregado"}).status_code, 403)
+        self.assertEqual(waiter.patch("/api/admin/orders/PP-MESA", json={"estado": "pagado"}).status_code, 403)
+        result = waiter.post(delivery_endpoint)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.get_json(), {"codigo": "PP-MESA", "estado": "entregado"})
+        self.assertEqual(waiter.post(delivery_endpoint).status_code, 200)
+        for operator in (kitchen, cashier, self.client):
+            orders = operator.get("/api/admin/orders").get_json()["pedidos"]
+            delivered_order = next(order for order in orders if order["codigo"] == "PP-MESA")
+            self.assertEqual(delivered_order["estado"], "entregado")
+            self.assertTrue(delivered_order["entregado_en"])
+        self.assertEqual(waiter.get(endpoint).get_json(), {"pedidos": []})
+        history_endpoint = endpoint + "?incluir_historial=1"
+        self.assertEqual(kitchen.get(history_endpoint).status_code, 403)
+        tickets = waiter.get(history_endpoint).get_json()
+        self.assertEqual(tickets["pedidos"], [])
+        self.assertEqual({entry["codigo"] for entry in tickets["historial"]}, {"PP-MESA", "PP-ENTREGADO"})
+        delivered = next(entry for entry in tickets["historial"] if entry["codigo"] == "PP-MESA")
+        self.assertEqual(delivered["estado"], "entregado")
+        self.assertTrue(delivered["cerrado_en"])
+        self.assertEqual(set(delivered), {*ticket, "estado", "cerrado_en"})
+        with self.app.app_context():
+            events = AuditoriaDB.query.filter_by(entidad="pedidos", entidad_id="PP-MESA", rol="mesero").all()
+            self.assertEqual(len(events), 1)
+            self.assertEqual(json.loads(events[0].cambios_json)["estado"]["despues"], "entregado")
+        self.assertEqual(cashier.patch("/api/admin/orders/PP-MESA", json={"estado": "pagado"}).status_code, 200)
+        self.assertEqual(waiter.post(delivery_endpoint).status_code, 409)
+        paid = next(entry for entry in waiter.get(history_endpoint).get_json()["historial"] if entry["codigo"] == "PP-MESA")
+        self.assertEqual(paid["estado"], "pagado")
+
     def test_hu10_reject_escalation_and_invalid_accounts(self):
         for changes in ({"rol": "admin"}, {"password": "corta"}, {"email": "correo-invalido"}):
             data = {"nombre": "Prueba", "email": "prueba@example.com", "password": "clave-personal-123", "rol": "caja", **changes}
@@ -115,10 +189,16 @@ class OperationsTests(unittest.TestCase):
         with closing(sqlite3.connect(self.database)) as connection, connection:
             connection.execute("ALTER TABLE usuarios DROP COLUMN activo")
             connection.execute("ALTER TABLE usuarios DROP COLUMN session_version")
+            connection.execute("ALTER TABLE usuarios DROP COLUMN foto_perfil")
+            connection.execute("ALTER TABLE pedidos DROP COLUMN mesero_id")
+            connection.execute("ALTER TABLE pedidos DROP COLUMN mesero_nombre")
         migrated = create_app(f"sqlite:///{self.database.as_posix()}", {"TESTING": True, "CSRF_ENABLED": False})
         client = migrated.test_client()
         self.assertEqual(self.login(client).status_code, 200)
         self.assertEqual(client.get("/api/admin/orders").get_json()["pedidos"][0]["codigo"], "PP-TEST")
+        legacy_order = client.get("/api/admin/orders").get_json()["pedidos"][0]
+        self.assertIsNone(legacy_order["mesero_id"])
+        self.assertEqual(legacy_order["mesero_nombre"], "")
         with migrated.app_context():
             self.assertTrue(UsuarioDB.query.first().activo)
             db.session.remove()

@@ -49,6 +49,9 @@ function Feedback({ resource, action }) {
 }
 
 const formatDate = (value) => value ? new Intl.DateTimeFormat('es-PE', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Lima' }).format(new Date(value)) : '—'
+const staffRoleOptions = [['cocina', 'Cocina'], ['caja', 'Caja'], ['mesero', 'Mesero']].map(([role, label]) => (
+  <option key={role} value={role}>{label}</option>
+))
 
 function Staff() {
   const resource = useResource('/api/admin/staff')
@@ -68,13 +71,14 @@ function Staff() {
       <label>Nombre<input required maxLength={120} value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} autoComplete="off" /></label>
       <label>Correo<input type="email" required maxLength={254} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} autoComplete="off" /></label>
       <label>Contraseña inicial<input type="password" required minLength={12} maxLength={256} autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /><small>Mínimo 12 caracteres.</small></label>
-      <label>Función<select value={form.rol} onChange={(e) => setForm({ ...form, rol: e.target.value })}><option value="cocina">Cocina</option><option value="caja">Caja</option></select></label>
+      <label>Función<select value={form.rol} onChange={(e) => setForm({ ...form, rol: e.target.value })}>{staffRoleOptions}</select></label>
       <button disabled={action.busy}>Crear cuenta</button>
     </form>
     <div className="ops-table-wrap"><table><caption>Cuentas operativas</caption><thead><tr><th>Cuenta</th><th>Función</th><th>Acceso</th><th>Nueva contraseña</th><th>Acción</th></tr></thead><tbody>
       {resource.data?.usuarios.map((user) => {
         const values = { ...user, ...edits[user.id] }
-        return <tr key={user.id}><td><strong>{user.nombre}</strong><br />{user.email}</td><td>{user.rol === 'admin' ? 'Administración' : <select aria-label={`Función de ${user.nombre}`} value={values.rol} onChange={(e) => edit(user.id, { rol: e.target.value })}><option value="cocina">Cocina</option><option value="caja">Caja</option></select>}</td><td>{user.rol === 'admin' ? 'Activo' : <label className="ops-check"><input type="checkbox" checked={values.activo} onChange={(e) => edit(user.id, { activo: e.target.checked })} />Activo</label>}</td><td>{user.rol !== 'admin' && <input aria-label={`Nueva contraseña de ${user.nombre}`} type="password" minLength={12} autoComplete="new-password" placeholder="Mantener actual" value={edits[user.id]?.password || ''} onChange={(e) => edit(user.id, { password: e.target.value })} />}</td><td>{user.rol !== 'admin' && <button disabled={action.busy || !edits[user.id]} onClick={async () => {
+        const fixedRole = user.rol === 'mesero' && user.email.toLowerCase() === 'pizzamesero@gmail.com'
+        return <tr key={user.id}><td><strong>{user.nombre}</strong><br />{user.email}</td><td>{user.rol === 'admin' ? 'Administración' : fixedRole ? 'Mesero' : <select aria-label={`Función de ${user.nombre}`} value={values.rol} onChange={(e) => edit(user.id, { rol: e.target.value })}>{staffRoleOptions}</select>}</td><td>{user.rol === 'admin' ? 'Activo' : <label className="ops-check"><input type="checkbox" checked={values.activo} onChange={(e) => edit(user.id, { activo: e.target.checked })} />Activo</label>}</td><td>{user.rol !== 'admin' && <input aria-label={`Nueva contraseña de ${user.nombre}`} type="password" minLength={12} autoComplete="new-password" placeholder="Mantener actual" value={edits[user.id]?.password || ''} onChange={(e) => edit(user.id, { password: e.target.value })} />}</td><td>{user.rol !== 'admin' && <button disabled={action.busy || !edits[user.id]} onClick={async () => {
           const body = { rol: values.rol, activo: values.activo }
           if (edits[user.id]?.password) body.password = edits[user.id].password
           if (await action.run(() => apiJson(`/api/admin/staff/${user.id}`, { method: 'PATCH', body }))) setEdits((current) => { const next = { ...current }; delete next[user.id]; return next })

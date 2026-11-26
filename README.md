@@ -55,13 +55,16 @@ Abre la URL que muestra Vite, normalmente `http://127.0.0.1:5173`. Vite redirige
 
 En una instalación local nueva, el administrador usa `pizzapronto@gmail.com` y una contraseña aleatoria guardada en `instance/.admin-password`. También puedes definir `PIZZA_PRONTO_ADMIN_EMAIL` y `PIZZA_PRONTO_ADMIN_PASSWORD` antes del primer arranque. Las cuentas de una base existente se conservan; producción rechaza la contraseña inicial antigua.
 
-Al arrancar, el sistema también crea las cuentas de cocina y caja si todavía no existen cuentas para esos roles. Inicia sesión desde la misma pantalla con el correo de cada rol. El panel muestra las funciones autorizadas para esa cuenta.
+Al arrancar, el sistema también crea las cuentas de cocina y caja si todavía no existen cuentas para esos roles. Si se configura `PIZZA_PRONTO_MESERO_PASSWORD`, crea además la cuenta de mesero. Inicia sesión desde la misma pantalla con el correo de cada rol.
 
 | Rol | Correo inicial | Contraseña inicial |
 | --- | --- | --- |
 | Administración | `pizzapronto@gmail.com` o `PIZZA_PRONTO_ADMIN_EMAIL` | En producción, configura `PIZZA_PRONTO_ADMIN_PASSWORD` antes del primer arranque. En local, se genera si no se configura. |
 | Cocina | `cocina@pizzapronto.test` o `PIZZA_PRONTO_COCINA_EMAIL` | `PIZZA_PRONTO_COCINA_PASSWORD` o una clave aleatoria guardada en `instance/.cocina-password`. |
 | Caja | `caja@pizzapronto.test` o `PIZZA_PRONTO_CAJA_EMAIL` | `PIZZA_PRONTO_CAJA_PASSWORD` o una clave aleatoria guardada en `instance/.caja-password`. |
+| Mesero | `pizzamesero@gmail.com` | `PIZZA_PRONTO_MESERO_PASSWORD` (mínimo 8 caracteres para la creación inicial). |
+
+El panel de mesero muestra las comandas de consumo en el local que cocina marcó como listas. Cada comanda indica la mesa, el código de pedido, los productos, los tamaños y las cantidades. La lista se actualiza automáticamente y retira las comandas cuando caja las marca como entregadas.
 
 Los archivos de claves se guardan en el directorio de datos configurado si usas `PIZZA_PRONTO_DATA_DIR`. Las claves configuradas para cocina y caja requieren al menos 12 caracteres. Conserva el directorio de datos fuera del sitio público y con acceso restringido al responsable del servicio. Puedes cambiar las claves desde **Panel admin → Personal**. Un reinicio no cambia credenciales ni reactiva cuentas deshabilitadas.
 
@@ -82,7 +85,7 @@ Se revisaron las 18 historias. Se conservaron las funciones existentes y se comp
 - **HU13**: reportes por fechas y estado, cobros registrados, anulaciones y CSV conciliable, en Reportes.
 - **HU16**: foco atrapado y restaurado en diálogos, Escape, navegación con teclado, estilos móviles y cálculo de la meta del 80% sin ayuda en el piloto.
 
-- **HU10**: cuentas individuales de cocina/caja y matriz de permisos, en la pestaña Personal.
+- **HU10**: cuentas individuales de cocina, caja y mesero, con matriz de permisos en la pestaña Personal.
 - **HU11**: ZIP de SQLite e imágenes, descarga, verificación aislada y restauración offline, en Respaldos y `backend.maintenance`.
 - **HU14**: auditoría transaccional con actor, fecha, entidad y valores anteriores/posteriores, en Auditoría.
 - **HU15**: protocolo del piloto, resultados, defectos, responsables y acta conservada, en Piloto.

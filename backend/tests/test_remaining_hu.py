@@ -28,6 +28,8 @@ class RemainingHuTests(unittest.TestCase):
         return response.get_json()['pedido']
 
     def advance(self, code, state, **values):
+        if state == 'anulado':
+            values.setdefault('confirmar_anulacion', True)
         return self.client.patch(f'/api/admin/orders/{code}', json={'estado': state, **values})
 
     def test_hu06_state_times_and_once_only_payment(self):

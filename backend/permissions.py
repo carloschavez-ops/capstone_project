@@ -6,12 +6,17 @@ from backend.models import UsuarioDB
 from modelos import db
 
 
+WAITER_EMAIL = "pizzamesero@gmail.com"
+STAFF_ROLES = ("cocina", "caja", "mesero")
+
 ROLE_PERMISSIONS = {
     "admin": ["pedidos.ver", "pedidos.preparar", "pedidos.entregar", "pedidos.cobrar", "pedidos.anular",
               "inventario.ver", "inventario.editar", "catalogo.editar", "personal.gestionar",
-              "auditoria.ver", "respaldos.gestionar", "piloto.gestionar", "indicadores.gestionar"],
+              "auditoria.ver", "respaldos.gestionar", "piloto.gestionar", "indicadores.gestionar",
+              "pedidos.listos.mesa", "pedidos.entregar.mesa"],
     "cocina": ["pedidos.ver", "pedidos.preparar", "inventario.ver"],
-    "caja": ["pedidos.ver", "pedidos.entregar", "pedidos.cobrar"],
+    "caja": ["pedidos.ver", "pedidos.entregar", "pedidos.cobrar", "pedidos.anular"],
+    "mesero": ["pedidos.listos.mesa", "pedidos.entregar.mesa", "pedidos.crear.mesa"],
     "cliente": [],
 }
 
