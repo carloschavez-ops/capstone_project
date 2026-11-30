@@ -49,7 +49,7 @@ function Feedback({ resource, action }) {
 }
 
 const formatDate = (value) => value ? new Intl.DateTimeFormat('es-PE', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Lima' }).format(new Date(value)) : '—'
-const staffRoleOptions = [['cocina', 'Cocina'], ['caja', 'Caja'], ['mesero', 'Mesero']].map(([role, label]) => (
+const staffRoleOptions = [['cocina', 'Cocina'], ['caja', 'Caja'], ['mesero', 'Mesero'], ['repartidor', 'Repartidor']].map(([role, label]) => (
   <option key={role} value={role}>{label}</option>
 ))
 

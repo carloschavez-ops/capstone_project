@@ -5,6 +5,7 @@ import GuestEntryForm from './GuestEntryForm.jsx'
 import AdminPanel from './AdminPanel.jsx'
 import DeliveryTracking, { DeliveryProgress } from './DeliveryTracking.jsx'
 import WaiterPanel from './WaiterPanel.jsx'
+import DriverPanel from './DriverPanel.jsx'
 import ProfilePanel, { ProfileButton } from './ProfilePanel.jsx'
 import { apiFetch as fetch } from './api.js'
 import PizzaEditDialog from './PizzaEditDialog.jsx'
@@ -429,6 +430,10 @@ export default function App() {
 
   if (profileOpen && user.id) {
     return <ProfilePanel user={user} onSaved={saveProfile} onExit={exitProfile} />
+  }
+
+  if (user.rol === 'repartidor') {
+    return <DriverPanel user={user} onProfile={() => setProfileOpen(true)} onLogout={logout} />
   }
 
   if (user.rol === 'mesero' && !waiterMenuOpen) {

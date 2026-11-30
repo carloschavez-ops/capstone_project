@@ -18,7 +18,7 @@ AUDITED_FIELDS = {
     PizzaDB: ("nombre", "descripcion", "precio_personal", "precio_mediana", "precio_familiar", "imagen", "activo"),
     MenuItemDB: ("nombre", "descripcion", "precio", "precio_mediana", "precio_familiar", "imagen", "activo", "ingredientes_json"),
     InventarioDB: ("item_id", "nombre", "cantidad", "unidad", "categoria", "stock_minimo", "costo_unitario"),
-    PedidoDB: ("codigo", "estado", "total", "metodo_pago", "preparacion_inicio_en", "listo_en", "despachado_en", "repartidor_nombre", "repartidor_telefono", "entregado_en", "pagado_en", "stock_estado", "anulado_en", "motivo_anulacion", "mesero_id", "mesero_nombre"),
+    PedidoDB: ("codigo", "estado", "total", "metodo_pago", "preparacion_inicio_en", "listo_en", "despachado_en", "repartidor_nombre", "repartidor_telefono", "entregado_en", "pagado_en", "stock_estado", "anulado_en", "motivo_anulacion", "mesero_id", "mesero_nombre", "repartidor_id", "gps_activo"),
     MermaDB: ("nombre", "cantidad", "unidad", "motivo"),
     UsuarioDB: ("nombre", "rol", "activo", "session_version", "foto_perfil"),
     PilotoDB: ("nombre", "responsable", "casos_json", "estado", "acta_json"),

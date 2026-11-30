@@ -53,7 +53,17 @@ export default function AdminPanel({ user, onBack, onPizzaCreated }) {
   const [draftTimes, setDraftTimes] = useState(null)
   const [cancelReasons, setCancelReasons] = useState({})
   const [couriers, setCouriers] = useState({})
+  const [drivers, setDrivers] = useState([])
+  const [driverError, setDriverError] = useState('')
   const hasReceivedOrders = orders.some((order) => order.estado === 'recibido')
+
+  useEffect(() => {
+    if (!canCancel) return
+    let active = true
+    apiJson('/api/delivery/drivers').then((result) => { if (active) setDrivers(result.repartidores) })
+      .catch((failure) => { if (active) setDriverError(failure.message) })
+    return () => { active = false }
+  }, [canCancel])
 
   async function loadOrders() {
     setError('')
@@ -253,7 +263,11 @@ export default function AdminPanel({ user, onBack, onPizzaCreated }) {
                     {order.mesero_nombre && <p className="admin-order-address">Pedido tomado por {order.mesero_nombre}</p>}
                     {order.tipo_entrega === 'delivery' && <p className="admin-order-address">{order.direccion}{order.referencia ? ` · ${order.referencia}` : ''}</p>}
                     {order.despachado_en && <div className="delivery-dispatch-summary"><strong>Repartidor: {order.repartidor_nombre}</strong><a href={`tel:${order.repartidor_telefono.replace(/[^+0-9]/g, '')}`}>{order.repartidor_telefono}</a><span>Salió: {formatOrderDate(order.despachado_en)}</span>{order.entregado_en && <span>Entregado: {formatOrderDate(order.entregado_en)}</span>}</div>}
-                    {action?.estado === 'en_camino' && <div className="delivery-dispatch-fields"><strong>Datos del repartidor</strong><label>Nombre del repartidor<input maxLength={120} value={couriers[order.codigo]?.repartidor_nombre || ''} onChange={(event) => setCouriers({ ...couriers, [order.codigo]: { ...couriers[order.codigo], repartidor_nombre: event.target.value } })} /></label><label>Teléfono del repartidor<input type="tel" maxLength={30} value={couriers[order.codigo]?.repartidor_telefono || ''} onChange={(event) => setCouriers({ ...couriers, [order.codigo]: { ...couriers[order.codigo], repartidor_telefono: event.target.value } })} /></label><small>Estos datos se mostrarán al cliente al confirmar la salida.</small></div>}
+                    {action?.estado === 'en_camino' && <div className="delivery-dispatch-fields"><strong>Datos del repartidor</strong><label>Cuenta del repartidor<select aria-label="Cuenta del repartidor" value={couriers[order.codigo]?.repartidor_id || ''} onChange={(event) => {
+                      const driver = drivers.find((entry) => entry.id === Number(event.target.value))
+                      setCouriers({ ...couriers, [order.codigo]: { ...couriers[order.codigo], repartidor_id: driver?.id || null, repartidor_nombre: driver?.nombre || '' } })
+                    }}><option value="">Sin cuenta asignada (solo estados y teléfono)</option>{drivers.map((driver) => <option key={driver.id} value={driver.id}>{driver.nombre}</option>)}</select></label>{driverError && <small role="alert">No se pudieron consultar los repartidores: {driverError}</small>}{!drivers.length && !driverError && <small>Crea las cuentas con función Repartidor desde Personal para habilitar el GPS.</small>}<label>Nombre del repartidor<input readOnly={Boolean(couriers[order.codigo]?.repartidor_id)} maxLength={120} value={couriers[order.codigo]?.repartidor_nombre || ''} onChange={(event) => setCouriers({ ...couriers, [order.codigo]: { ...couriers[order.codigo], repartidor_nombre: event.target.value } })} /></label><label>Teléfono del repartidor<input type="tel" maxLength={30} value={couriers[order.codigo]?.repartidor_telefono || ''} onChange={(event) => setCouriers({ ...couriers, [order.codigo]: { ...couriers[order.codigo], repartidor_telefono: event.target.value } })} /></label><small>Estos datos se mostrarán al cliente al confirmar la salida.</small></div>}
+                    {order.repartidor_id && order.estado === 'en_camino' && <p className="delivery-access-link"><a href={`/?reparto=${encodeURIComponent(order.codigo)}`} target="_blank" rel="noopener noreferrer">Enlace para el repartidor</a><small>Compártelo con la persona asignada. Debe iniciar sesión con su cuenta para acceder.</small></p>}
                     <ul className="admin-order-items">
                       {order.items.map((item, index) => <li key={`${item.nombre}-${index}`}><span>{item.cantidad} × {item.nombre} <small>{item.tamano}</small></span><strong>S/ {Number(item.total).toFixed(2)}</strong></li>)}
                     </ul>

@@ -7,7 +7,7 @@ from modelos import db
 
 
 WAITER_EMAIL = "pizzamesero@gmail.com"
-STAFF_ROLES = ("cocina", "caja", "mesero")
+STAFF_ROLES = ("cocina", "caja", "mesero", "repartidor")
 
 ROLE_PERMISSIONS = {
     "admin": ["pedidos.ver", "pedidos.preparar", "pedidos.despachar", "pedidos.entregar", "pedidos.cobrar", "pedidos.anular",
@@ -17,6 +17,7 @@ ROLE_PERMISSIONS = {
     "cocina": ["pedidos.ver", "pedidos.preparar", "inventario.ver"],
     "caja": ["pedidos.ver", "pedidos.despachar", "pedidos.entregar", "pedidos.cobrar", "pedidos.anular"],
     "mesero": ["pedidos.listos.mesa", "pedidos.entregar.mesa", "pedidos.crear.mesa"],
+    "repartidor": ["repartos.ver", "repartos.entregar", "repartos.ubicacion"],
     "cliente": [],
 }
 

@@ -330,6 +330,15 @@ def create_app(database_uri=None, config=None):
             "preparacion_inicio_en": "DATETIME",
             "listo_en": "DATETIME",
             "despachado_en": db.DateTime().compile(dialect=db.engine.dialect),
+            "repartidor_id": "INTEGER",
+            "gps_activo": "BOOLEAN NOT NULL DEFAULT FALSE",
+            "gps_sesion": "VARCHAR(64)",
+            "gps_usuario_version": "INTEGER",
+            "gps_secuencia": "INTEGER NOT NULL DEFAULT 0",
+            "gps_latitud": "FLOAT",
+            "gps_longitud": "FLOAT",
+            "gps_precision": "FLOAT",
+            "gps_actualizado_en": db.DateTime().compile(dialect=db.engine.dialect),
             "repartidor_nombre": "VARCHAR(120) NOT NULL DEFAULT ''",
             "repartidor_telefono": "VARCHAR(30) NOT NULL DEFAULT ''",
             "entregado_en": "DATETIME",
@@ -443,6 +452,8 @@ def create_app(database_uri=None, config=None):
     app.register_blueprint(reports)
     from backend.profile import profile
     app.register_blueprint(profile)
+    from backend.delivery_gps import delivery_gps
+    app.register_blueprint(delivery_gps)
 
     def auth_response(user=None, mode="account"):
         profile = user.to_dict() if user else {"nombre": "Invitado", "email": None}
@@ -590,6 +601,10 @@ def create_app(database_uri=None, config=None):
 
     @app.post("/api/auth/logout")
     def logout():
+        from backend.delivery_gps import clear_driver_locations
+        account = current_account()
+        if account:
+            clear_driver_locations(account.id)
         session.clear()
         return jsonify({"authenticated": False})
 
@@ -1040,7 +1055,8 @@ def create_app(database_uri=None, config=None):
         try:
             order = transition_order(codigo, values.get("estado"), values.get("motivo", ""),
                                      courier_name=values.get("repartidor_nombre"),
-                                     courier_phone=values.get("repartidor_telefono"))
+                                     courier_phone=values.get("repartidor_telefono"),
+                                     courier_id=values.get("repartidor_id"))
         except LookupError as error:
             db.session.rollback()
             return jsonify({"error": str(error)}), 404
@@ -1337,6 +1353,8 @@ def create_app(database_uri=None, config=None):
         if not has_valid_session():
             return jsonify({"error": "Inicia sesión o continúa como invitado para pedir."}), 401
         account = current_account()
+        if account and account.rol == "repartidor":
+            return jsonify({"error": "La cuenta de repartidor solo gestiona sus entregas asignadas."}), 403
         cargar_desde_bd()
         payload = request.get_json(silent=True) or {}
         customer = payload.get("cliente") or {}

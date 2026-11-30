@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Phone, RefreshCw, Truck, X } from 'lucide-react'
 import { apiJson } from './api.js'
 import './delivery-tracking.css'
+import DriverMap from './DriverMap.jsx'
 
 const formatTime = (value) => value ? new Intl.DateTimeFormat('es-PE', {
   dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Lima',
@@ -49,9 +50,20 @@ export function DeliveryProgress({ initialOrder, live = false }) {
     {order.estado === 'anulado' ? <p role="status">Este pedido fue anulado. {order.motivo_anulacion}</p> : <ol className="delivery-steps">{steps.map(([key, label, date], index) => <li key={key} className={index <= position ? 'complete' : ''} aria-current={index === position ? 'step' : undefined}><span className="delivery-step-dot">{index + 1}</span><span><strong>{label}</strong>{order[date] && <time dateTime={order[date]}>{formatTime(order[date])}</time>}</span></li>)}</ol>}
     {order.despachado_en && order.repartidor_nombre && <div className="delivery-driver"><small>TU REPARTIDOR</small><strong>{order.repartidor_nombre}</strong><span>Salida: {formatTime(order.despachado_en)} (hora de Perú)</span><a href={`tel:${order.repartidor_telefono.replace(/[^+0-9]/g, '')}`}><Phone size={16} /> Llamar: {order.repartidor_telefono}</a></div>}
     {!order.despachado_en && !terminal(order.estado) && <p>Al salir a reparto verás aquí el nombre, teléfono y hora de salida del repartidor.</p>}
+    {order.estado === 'en_camino' && <DeliveryLocation location={order.seguimiento_gps} />}
     <p className="delivery-update-note">Estados actualizados por el local. Horarios de Perú. {live && !terminal(order.estado) ? 'Se consulta automáticamente cada 10 segundos.' : ''}</p>
     {error && <p className="delivery-error" role="alert">No se pudo actualizar: {error} Se muestra el último estado recibido.</p>}
   </section>
+}
+
+function DeliveryLocation({ location }) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 5000); return () => window.clearInterval(timer) }, [])
+  const fresh = location?.estado === 'compartiendo' && location.latitud != null && now - new Date(location.actualizado_en).getTime() <= 60000
+  return <div className="delivery-location"><h4>Ubicación del repartidor</h4>
+    {fresh ? <><DriverMap location={location} /><p>Última ubicación: {formatTime(location.actualizado_en)}. Precisión indicada por el dispositivo: ±{Math.round(location.precision_m)} m.</p></>
+      : <p>{location?.estado === 'sin_senal' || location?.estado === 'compartiendo' ? 'Ubicación sin actualizar. El repartidor puede haber perdido señal o cerrado la página.' : 'El repartidor todavía no está compartiendo su ubicación o la ha detenido.'} Puedes comunicarte mediante su teléfono.</p>}
+  </div>
 }
 
 export default function DeliveryTracking({ user }) {

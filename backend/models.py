@@ -85,6 +85,15 @@ class PedidoDB(db.Model):
     preparacion_inicio_en = db.Column(db.DateTime, nullable=True)
     listo_en = db.Column(db.DateTime, nullable=True)
     despachado_en = db.Column(db.DateTime, nullable=True)
+    repartidor_id = db.Column(db.Integer, nullable=True)
+    gps_activo = db.Column(db.Boolean, nullable=False, default=False)
+    gps_sesion = db.Column(db.String(64), nullable=True)
+    gps_usuario_version = db.Column(db.Integer, nullable=True)
+    gps_secuencia = db.Column(db.Integer, nullable=False, default=0)
+    gps_latitud = db.Column(db.Float, nullable=True)
+    gps_longitud = db.Column(db.Float, nullable=True)
+    gps_precision = db.Column(db.Float, nullable=True)
+    gps_actualizado_en = db.Column(db.DateTime, nullable=True)
     repartidor_nombre = db.Column(db.String(120), nullable=False, default="")
     repartidor_telefono = db.Column(db.String(30), nullable=False, default="")
     entregado_en = db.Column(db.DateTime, nullable=True)
@@ -100,10 +109,12 @@ class PedidoDB(db.Model):
     motivo_anulacion = db.Column(db.String(500), nullable=False, default="")
 
     def to_dict(self):
+        from backend.delivery_gps import public_location
         created_at = self.creado_en
         if created_at.tzinfo is None:
             created_at = created_at.replace(tzinfo=timezone.utc)
         return {
+            "seguimiento_gps": public_location(self),
             "codigo": self.codigo,
             "cliente": self.cliente,
             "telefono": self.telefono,
@@ -136,7 +147,7 @@ class PedidoDB(db.Model):
         }
 
     def to_internal_dict(self):
-        return {**self.to_dict(), "mesero_id": self.mesero_id, "mesero_nombre": self.mesero_nombre}
+        return {**self.to_dict(), "mesero_id": self.mesero_id, "mesero_nombre": self.mesero_nombre, "repartidor_id": self.repartidor_id}
 
 
 class MermaDB(db.Model):

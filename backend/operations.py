@@ -122,7 +122,7 @@ def staff_create():
     password = required_text(data, "password", 256)
     role = data.get("rol")
     if role not in STAFF_ROLES:
-        raise ValueError("Elige cocina, caja o mesero para la cuenta individual.")
+        raise ValueError("Elige cocina, caja, mesero o repartidor para la cuenta individual.")
     if email == WAITER_EMAIL and role != "mesero":
         raise ValueError("Ese correo está reservado para la cuenta de mesero.")
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
@@ -140,11 +140,11 @@ def staff_create():
 def staff_update(user_id):
     user = db.session.get(UsuarioDB, user_id)
     if not user or user.rol not in STAFF_ROLES:
-        return jsonify({"error": "Solo se modifican cuentas operativas de cocina, caja y mesero."}), 404
+        return jsonify({"error": "Solo se modifican cuentas operativas de cocina, caja, mesero y repartidor."}), 404
     data = payload()
     role = data.get("rol", user.rol)
     if role not in STAFF_ROLES:
-        raise ValueError("El rol operativo debe ser cocina, caja o mesero.")
+        raise ValueError("El rol operativo debe ser cocina, caja, mesero o repartidor.")
     if user.email.lower() == WAITER_EMAIL and user.rol == "mesero" and role != "mesero":
         raise ValueError("Ese correo está reservado para la cuenta de mesero.")
     if user.rol == "mesero" and role != "mesero" and not data.get("password"):
@@ -157,6 +157,10 @@ def staff_update(user_id):
         if len(password) < 12:
             raise ValueError("La contraseña debe tener al menos 12 caracteres.")
         user.password_hash = generate_password_hash(password)
+    from backend.delivery_gps import clear_location
+    from backend.models import PedidoDB
+    for order in PedidoDB.query.filter_by(repartidor_id=user.id, gps_activo=True).all():
+        clear_location(order)
     user.session_version += 1
     db.session.commit()
     return jsonify({"usuario": user.to_dict()})
