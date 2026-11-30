@@ -3,6 +3,7 @@ import { ArrowDown, ArrowRight, Banknote, Check, ChefHat, ChevronDown, CirclePlu
 import AuthScreen from './AuthScreen.jsx'
 import GuestEntryForm from './GuestEntryForm.jsx'
 import AdminPanel from './AdminPanel.jsx'
+import DeliveryTracking, { DeliveryProgress } from './DeliveryTracking.jsx'
 import WaiterPanel from './WaiterPanel.jsx'
 import ProfilePanel, { ProfileButton } from './ProfilePanel.jsx'
 import { apiFetch as fetch } from './api.js'
@@ -320,6 +321,7 @@ export default function App() {
       await fetch('/api/auth/logout', { method: 'POST' })
     } finally {
       setUser(null)
+      setOrder(null)
       setCart([])
       setCustomer({ nombre: '', telefono: '', tipo_entrega: 'delivery', direccion: '', referencia: '', dni_ruc: '', numero_mesa: '' })
       setCheckout(false)
@@ -441,7 +443,7 @@ export default function App() {
         <a className="brand" href="#inicio" aria-label="Pizza Pronto Italiana, inicio"><img className="brand-logo" src={brandLogo} alt="" /><span className="brand-name">Pizza Pronto <span className="brand-italiana">Italiana</span></span></a>
         <nav className="main-nav" aria-label="Navegación principal"><button onClick={() => setAdminPanelOpen(false)}>La carta</button><a href="#nosotros">Nuestra cocina</a>{['admin', 'cocina', 'caja'].includes(user.rol) && <button className={adminPanelOpen ? 'nav-admin active' : 'nav-admin'} onClick={() => setAdminPanelOpen(true)}>{user.rol === 'admin' ? 'Panel admin' : 'Panel de trabajo'}</button>}</nav>
         {user.rol === 'mesero' && <button className="waiter-back-to-orders" onClick={() => setWaiterMenuOpen(false)}>Panel de mesero</button>}
-        <div className="header-actions">{user.id ? <ProfileButton user={user} onClick={() => setProfileOpen(true)} /> : <span className="user-greeting">Hola, {user.nombre}</span>}<button className="logout-button" onClick={logout} aria-label="Cerrar sesión" title="Cerrar sesión"><LogOut size={17} /><span>Salir</span></button><button className="cart-trigger" onClick={() => { setCartOpen(true); setCheckout(false) }} aria-label={`Abrir pedido, ${units} ${units === 1 ? 'producto' : 'productos'}`}><ShoppingBag size={18} /><span>Tu pedido</span><b>{units}</b></button></div>
+        <div className="header-actions">{(!user.rol || user.rol === 'cliente') && <DeliveryTracking user={user} />}{user.id ? <ProfileButton user={user} onClick={() => setProfileOpen(true)} /> : <span className="user-greeting">Hola, {user.nombre}</span>}<button className="logout-button" onClick={logout} aria-label="Cerrar sesión" title="Cerrar sesión"><LogOut size={17} /><span>Salir</span></button><button className="cart-trigger" onClick={() => { setCartOpen(true); setCheckout(false) }} aria-label={`Abrir pedido, ${units} ${units === 1 ? 'producto' : 'productos'}`}><ShoppingBag size={18} /><span>Tu pedido</span><b>{units}</b></button></div>
       </header>
 
       <main id="inicio" tabIndex={-1}>
@@ -629,11 +631,12 @@ export default function App() {
         <div className="overlay confirmation-overlay">
           <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="confirmation-title">
             <span className="confirmation-check"><Check size={24} /></span>
-            <p className="eyebrow">{order.items.some((item) => item.es_pizza) ? 'EN COCINA' : 'PEDIDO RECIBIDO'}</p>
+            <p className="eyebrow">{order.tipo_entrega === 'delivery' ? 'SEGUIMIENTO DEL DELIVERY' : order.items.some((item) => item.es_pizza) ? 'EN COCINA' : 'PEDIDO RECIBIDO'}</p>
             <h2 id="confirmation-title">¡Gracias, {order.cliente}!</h2>
-            <p>Recibimos tu pedido y el equipo ya está trabajando en él.</p>
+            <p>{order.tipo_entrega === 'delivery' ? 'Consulta el avance de tu pedido y los datos de quien lo entrega.' : 'Recibimos tu pedido y el equipo ya está trabajando en él.'}</p>
             <div className="order-code"><span>CÓDIGO DE PEDIDO</span><strong>{order.codigo}</strong></div>
-            {order.estimado_minutos != null && <p className="customer-order-eta">Tiempo estimado de salida: aproximadamente {order.estimado_minutos} min.</p>}
+            {order.tipo_entrega === 'delivery' && <DeliveryProgress initialOrder={order} live />}
+            {order.tipo_entrega !== 'delivery' && order.estimado_minutos != null && <p className="customer-order-eta">Tiempo estimado de salida: aproximadamente {order.estimado_minutos} min.</p>}
             <div className="confirmation-details">
               <div><span>Teléfono</span><b>{order.telefono}</b></div>
               <div><span>Entrega</span><b>{order.tipo_entrega === 'delivery' ? 'Delivery' : order.tipo_entrega === 'retiro_local' ? 'Retiro en local' : 'Comer en local'}</b></div>

@@ -10,12 +10,12 @@ WAITER_EMAIL = "pizzamesero@gmail.com"
 STAFF_ROLES = ("cocina", "caja", "mesero")
 
 ROLE_PERMISSIONS = {
-    "admin": ["pedidos.ver", "pedidos.preparar", "pedidos.entregar", "pedidos.cobrar", "pedidos.anular",
+    "admin": ["pedidos.ver", "pedidos.preparar", "pedidos.despachar", "pedidos.entregar", "pedidos.cobrar", "pedidos.anular",
               "inventario.ver", "inventario.editar", "catalogo.editar", "personal.gestionar",
               "auditoria.ver", "respaldos.gestionar", "piloto.gestionar", "indicadores.gestionar",
               "pedidos.listos.mesa", "pedidos.entregar.mesa"],
     "cocina": ["pedidos.ver", "pedidos.preparar", "inventario.ver"],
-    "caja": ["pedidos.ver", "pedidos.entregar", "pedidos.cobrar", "pedidos.anular"],
+    "caja": ["pedidos.ver", "pedidos.despachar", "pedidos.entregar", "pedidos.cobrar", "pedidos.anular"],
     "mesero": ["pedidos.listos.mesa", "pedidos.entregar.mesa", "pedidos.crear.mesa"],
     "cliente": [],
 }
@@ -48,7 +48,7 @@ def operational_permission():
     if request.endpoint == "update_admin_order":
         state = (request.get_json(silent=True) or {}).get("estado")
         return {"en_preparacion": "pedidos.preparar", "listo": "pedidos.preparar",
-                "entregado": "pedidos.entregar", "pagado": "pedidos.cobrar", "anulado": "pedidos.anular"}.get(state, "catalogo.editar")
+                "en_camino": "pedidos.despachar", "entregado": "pedidos.entregar", "pagado": "pedidos.cobrar", "anulado": "pedidos.anular"}.get(state, "catalogo.editar")
     return "catalogo.editar"
 
 

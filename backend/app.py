@@ -46,12 +46,6 @@ ALLOWED_IMAGE_EXTENSIONS = {"jpg", "jpeg", "png", "webp"}
 DELIVERY_TYPES = {"delivery", "retiro_local", "comer_local"}
 UNIDADES_INVENTARIO = {"unidad", "g", "kg", "ml", "l", "paquete"}
 ACTIVE_ORDER_STATES = {"recibido", "en_preparacion"}
-ORDER_TRANSITIONS = {
-    "recibido": "en_preparacion",
-    "en_preparacion": "listo",
-    "listo": "entregado",
-    "entregado": "pagado",
-}
 MINUTOS_POR_PIZZA = 8
 PREPARATION_START_DELAY_SECONDS = 10
 KITCHEN_CAPACITY_PIZZAS = 6
@@ -335,6 +329,9 @@ def create_app(database_uri=None, config=None):
             "canal": "VARCHAR(30) NOT NULL DEFAULT 'sitio_web'",
             "preparacion_inicio_en": "DATETIME",
             "listo_en": "DATETIME",
+            "despachado_en": db.DateTime().compile(dialect=db.engine.dialect),
+            "repartidor_nombre": "VARCHAR(120) NOT NULL DEFAULT ''",
+            "repartidor_telefono": "VARCHAR(30) NOT NULL DEFAULT ''",
             "entregado_en": "DATETIME",
             "pagado_en": "DATETIME",
             "usuario_id": "INTEGER",
@@ -1041,7 +1038,9 @@ def create_app(database_uri=None, config=None):
         if values.get("estado") == "anulado" and values.get("confirmar_anulacion") is not True:
             return jsonify({"error": "Confirma la advertencia de anulación antes de continuar."}), 400
         try:
-            order = transition_order(codigo, values.get("estado"), values.get("motivo", ""))
+            order = transition_order(codigo, values.get("estado"), values.get("motivo", ""),
+                                     courier_name=values.get("repartidor_nombre"),
+                                     courier_phone=values.get("repartidor_telefono"))
         except LookupError as error:
             db.session.rollback()
             return jsonify({"error": str(error)}), 404
@@ -1484,6 +1483,23 @@ def create_app(database_uri=None, config=None):
         order_data["estimado_minutos"] = estimate
         return jsonify({"pedido": order_data}), 201
 
+    @app.get("/api/orders")
+    def customer_delivery_orders():
+        if not has_valid_session():
+            return jsonify({"error": "Inicia sesión para consultar tus pedidos."}), 401
+        account = current_account()
+        orders = PedidoDB.query.filter_by(tipo_entrega="delivery")
+        if account:
+            orders = orders.filter_by(usuario_id=account.id)
+        elif session.get("guest_token"):
+            orders = orders.filter_by(invitado_token=session["guest_token"])
+        else:
+            return jsonify({"pedidos": []})
+        orders = orders.order_by(PedidoDB.creado_en.desc(), PedidoDB.id.desc()).limit(30).all()
+        response = jsonify({"pedidos": [order.to_dict() for order in orders]})
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.get("/api/orders/<codigo>")
     def get_customer_order(codigo):
         if not has_valid_session():
@@ -1494,7 +1510,9 @@ def create_app(database_uri=None, config=None):
                               (not account and order.invitado_token and order.invitado_token == session.get("guest_token")))
         if not allowed:
             return jsonify({"error": "Pedido no encontrado."}), 404
-        return jsonify({"pedido": order.to_dict()})
+        response = jsonify({"pedido": order.to_dict()})
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.errorhandler(404)
     def not_found(_error):

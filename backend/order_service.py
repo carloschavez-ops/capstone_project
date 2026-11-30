@@ -1,4 +1,5 @@
 """HU06 y HU09: transición, consumo, reversión y cobro en una transacción."""
+import re
 from datetime import datetime, timezone
 from backend.inventory import begin_write, consume_order, reverse_order
 from backend.inventory_models import PagoDB
@@ -6,10 +7,10 @@ from backend.models import PedidoDB
 from backend.permissions import current_user
 from modelos import db
 
-TRANSITIONS = {"recibido": "en_preparacion", "en_preparacion": "listo", "listo": "entregado", "entregado": "pagado"}
+TRANSITIONS = {"recibido": "en_preparacion", "en_preparacion": "listo", "listo": "entregado", "en_camino": "entregado", "entregado": "pagado"}
 
 
-def transition_order(code, state, reason="", *, table_only=False):
+def transition_order(code, state, reason="", *, table_only=False, courier_name=None, courier_phone=None):
     begin_write()
     order = PedidoDB.query.filter_by(codigo=code).populate_existing().first()
     if order is None:
@@ -28,8 +29,21 @@ def transition_order(code, state, reason="", *, table_only=False):
         order.anulado_en = datetime.now(timezone.utc)
         if order.stock_estado == "legacy":
             order.problema_preparacion = "Pedido histórico: conciliar manualmente los descuentos anteriores a esta versión."
-    elif TRANSITIONS.get(order.estado) != state:
-        raise ValueError("El pedido debe avanzar al siguiente estado disponible.")
+    else:
+        next_state = "en_camino" if order.tipo_entrega == "delivery" and order.estado == "listo" else TRANSITIONS.get(order.estado)
+        if next_state is None or next_state != state:
+            raise ValueError("El pedido debe avanzar al siguiente estado disponible.")
+    if state == "en_camino":
+        if order.tipo_entrega != "delivery":
+            raise ValueError("Solo los pedidos por delivery pueden salir a reparto.")
+        if not isinstance(courier_name, str) or not 2 <= len(courier_name.strip()) <= 120:
+            raise ValueError("Indica el nombre del repartidor (entre 2 y 120 caracteres).")
+        if (not isinstance(courier_phone, str) or len(courier_phone.strip()) > 30
+                or not re.fullmatch(r"\+?[0-9 ()-]{7,30}", courier_phone.strip())
+                or not 7 <= len(re.sub(r"\D", "", courier_phone)) <= 15):
+            raise ValueError("Indica un teléfono válido del repartidor (entre 7 y 15 dígitos).")
+        order.repartidor_nombre = courier_name.strip()
+        order.repartidor_telefono = courier_phone.strip()
     now = datetime.now(timezone.utc)
     if state == "en_preparacion":
         consume_order(order)
@@ -37,6 +51,8 @@ def transition_order(code, state, reason="", *, table_only=False):
         order.problema_preparacion = ""
     elif state == "listo":
         order.listo_en = now
+    elif state == "en_camino":
+        order.despachado_en = now
     elif state == "entregado":
         order.entregado_en = now
     elif state == "pagado":

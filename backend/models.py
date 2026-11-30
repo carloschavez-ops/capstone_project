@@ -84,6 +84,9 @@ class PedidoDB(db.Model):
     creado_en = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
     preparacion_inicio_en = db.Column(db.DateTime, nullable=True)
     listo_en = db.Column(db.DateTime, nullable=True)
+    despachado_en = db.Column(db.DateTime, nullable=True)
+    repartidor_nombre = db.Column(db.String(120), nullable=False, default="")
+    repartidor_telefono = db.Column(db.String(30), nullable=False, default="")
     entregado_en = db.Column(db.DateTime, nullable=True)
     pagado_en = db.Column(db.DateTime, nullable=True)
     usuario_id = db.Column(db.Integer, nullable=True, index=True)
@@ -121,6 +124,9 @@ class PedidoDB(db.Model):
             "creado_en": created_at.isoformat(),
             "preparacion_inicio_en": utc_iso(self.preparacion_inicio_en),
             "listo_en": utc_iso(self.listo_en),
+            "despachado_en": utc_iso(self.despachado_en),
+            "repartidor_nombre": self.repartidor_nombre,
+            "repartidor_telefono": self.repartidor_telefono,
             "entregado_en": utc_iso(self.entregado_en),
             "pagado_en": utc_iso(self.pagado_en),
             "stock_estado": self.stock_estado,

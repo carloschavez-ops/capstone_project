@@ -10,7 +10,7 @@ from backend.operations import csv_safe, requires
 from modelos import db
 
 reports = Blueprint("reports", __name__, url_prefix="/api/admin")
-STATES = {"recibido", "en_preparacion", "listo", "entregado", "pagado", "anulado"}
+STATES = {"recibido", "en_preparacion", "listo", "en_camino", "entregado", "pagado", "anulado"}
 
 
 def report_filters(args):

@@ -11,6 +11,7 @@ const ORDER_STATES = {
   recibido: 'Recibido',
   en_preparacion: 'En preparación',
   listo: 'Listo',
+  en_camino: 'En camino',
   entregado: 'Entregado',
   pagado: 'Pagado',
   anulado: 'Anulado',
@@ -19,7 +20,14 @@ const ORDER_ACTIONS = {
   recibido: { estado: 'en_preparacion', label: 'Iniciar preparación' },
   en_preparacion: { estado: 'listo', label: 'Marcar lista' },
   listo: { estado: 'entregado', label: 'Confirmar entrega' },
+  en_camino: { estado: 'entregado', label: 'Confirmar entrega' },
   entregado: { estado: 'pagado', label: 'Registrar pago' },
+}
+
+function orderAction(order) {
+  return order.tipo_entrega === 'delivery' && order.estado === 'listo'
+    ? { estado: 'en_camino', label: 'Confirmar salida a reparto' }
+    : ORDER_ACTIONS[order.estado]
 }
 
 function formatOrderDate(value) {
@@ -44,6 +52,7 @@ export default function AdminPanel({ user, onBack, onPizzaCreated }) {
   const [times, setTimes] = useState({ inicio_segundos: 10, minutos_por_pizza: 8 })
   const [draftTimes, setDraftTimes] = useState(null)
   const [cancelReasons, setCancelReasons] = useState({})
+  const [couriers, setCouriers] = useState({})
   const hasReceivedOrders = orders.some((order) => order.estado === 'recibido')
 
   async function loadOrders() {
@@ -86,7 +95,15 @@ export default function AdminPanel({ user, onBack, onPizzaCreated }) {
   }, [activeTab])
 
   async function advanceOrder(order) {
-    const action = ORDER_ACTIONS[order.estado]
+    const action = orderAction(order)
+    if (action?.estado === 'en_camino') {
+      const courier = couriers[order.codigo] || {}
+      if (!courier.repartidor_nombre?.trim() || !courier.repartidor_telefono?.trim()) {
+        setError('Completa el nombre y teléfono del repartidor antes de despachar.')
+        return
+      }
+      if (!window.confirm(`¿Confirmas la salida del pedido ${order.codigo} con ${courier.repartidor_nombre}? El cliente verá sus datos y la hora de salida.`)) return
+    }
     if (!action) return
     setUpdatingCode(order.codigo)
     setError('')
@@ -94,7 +111,7 @@ export default function AdminPanel({ user, onBack, onPizzaCreated }) {
       const response = await fetch(`/api/admin/orders/${encodeURIComponent(order.codigo)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ estado: action.estado }),
+        body: JSON.stringify({ estado: action.estado, ...(action.estado === 'en_camino' ? couriers[order.codigo] : {}) }),
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error || 'No se pudo actualizar el pedido.')
@@ -220,8 +237,8 @@ export default function AdminPanel({ user, onBack, onPizzaCreated }) {
           ) : (
             <div className="admin-order-list">
               {orders.map((order) => {
-                const candidate = ORDER_ACTIONS[order.estado]
-                const action = candidate && (isAdmin || (user?.rol === 'cocina' && ['en_preparacion', 'listo'].includes(candidate.estado)) || (user?.rol === 'caja' && ['entregado', 'pagado'].includes(candidate.estado))) ? candidate : null
+                const candidate = orderAction(order)
+                const action = candidate && (isAdmin || (user?.rol === 'cocina' && ['en_preparacion', 'listo'].includes(candidate.estado)) || (user?.rol === 'caja' && ['en_camino', 'entregado', 'pagado'].includes(candidate.estado))) ? candidate : null
                 const itemCount = order.items.reduce((sum, item) => sum + item.cantidad, 0)
                 return (
                   <article className="admin-order" key={order.codigo}>
@@ -235,6 +252,8 @@ export default function AdminPanel({ user, onBack, onPizzaCreated }) {
                     </div>
                     {order.mesero_nombre && <p className="admin-order-address">Pedido tomado por {order.mesero_nombre}</p>}
                     {order.tipo_entrega === 'delivery' && <p className="admin-order-address">{order.direccion}{order.referencia ? ` · ${order.referencia}` : ''}</p>}
+                    {order.despachado_en && <div className="delivery-dispatch-summary"><strong>Repartidor: {order.repartidor_nombre}</strong><a href={`tel:${order.repartidor_telefono.replace(/[^+0-9]/g, '')}`}>{order.repartidor_telefono}</a><span>Salió: {formatOrderDate(order.despachado_en)}</span>{order.entregado_en && <span>Entregado: {formatOrderDate(order.entregado_en)}</span>}</div>}
+                    {action?.estado === 'en_camino' && <div className="delivery-dispatch-fields"><strong>Datos del repartidor</strong><label>Nombre del repartidor<input maxLength={120} value={couriers[order.codigo]?.repartidor_nombre || ''} onChange={(event) => setCouriers({ ...couriers, [order.codigo]: { ...couriers[order.codigo], repartidor_nombre: event.target.value } })} /></label><label>Teléfono del repartidor<input type="tel" maxLength={30} value={couriers[order.codigo]?.repartidor_telefono || ''} onChange={(event) => setCouriers({ ...couriers, [order.codigo]: { ...couriers[order.codigo], repartidor_telefono: event.target.value } })} /></label><small>Estos datos se mostrarán al cliente al confirmar la salida.</small></div>}
                     <ul className="admin-order-items">
                       {order.items.map((item, index) => <li key={`${item.nombre}-${index}`}><span>{item.cantidad} × {item.nombre} <small>{item.tamano}</small></span><strong>S/ {Number(item.total).toFixed(2)}</strong></li>)}
                     </ul>
