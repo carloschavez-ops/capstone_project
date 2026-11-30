@@ -1,6 +1,6 @@
 # Pizza Pronto
 
-Para publicar en Render, sigue la [guía de despliegue](docs/DESPLIEGUE_RENDER.md). El repositorio incluye `render.yaml` para crear el servicio con un disco persistente.
+Para publicar en Render con usuarios, productos, pedidos y fotos persistentes en PostgreSQL de Supabase, sigue la [guía de despliegue](docs/DESPLIEGUE_RENDER.md). El backend selecciona PostgreSQL cuando está definida `DATABASE_URL`. En local, utiliza SQLite cuando esa variable está ausente.
 
 Aplicación de pedidos con frontend React y API Flask. El catálogo, los ingredientes y los pedidos se guardan en SQLite.
 

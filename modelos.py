@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-Tablas de la base de datos: una fila por pizza y una fila por ingrediente.
+Tablas del catálogo para SQLite local y PostgreSQL en Supabase.
 
 Guardamos "tags" e "ingredientes" como texto JSON dentro de una sola columna
-en vez de crear más tablas de relación — para el tamaño de este proyecto es
-más simple de mantener y de leer, y sigue siendo un solo archivo pizza_pronto.db.
+en vez de crear más tablas de relación para conservar la representación actual
+del catálogo en ambos motores.
 """
 import json
 

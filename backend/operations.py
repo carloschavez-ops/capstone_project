@@ -453,14 +453,18 @@ def app_database_path():
 def backups_list():
     copies = list_backups(current_app.config["BACKUP_FOLDER"])
     valid = [item for item in copies if "error" not in item]
-    return jsonify({"copias": copies, "meta_rpo_horas": 24, "meta_rto_segundos": 7200,
+    return jsonify({"copias": copies, "base_datos": db.engine.dialect.name, "meta_rpo_horas": 24, "meta_rto_segundos": 7200,
                     "alerta": "No hay una copia válida con menos de 24 horas." if not valid or not valid[0]["cumple_rpo"] else None})
 
 
 @operations.post("/backups")
 @requires("respaldos.gestionar")
 def backups_create():
-    result = create_backup(app_database_path(), current_app.config["UPLOAD_FOLDER"], current_app.config["BACKUP_FOLDER"])
+    if db.engine.dialect.name == "postgresql":
+        from backend.cloud_transfer import postgres_backup
+        result = postgres_backup()
+    else:
+        result = create_backup(app_database_path(), current_app.config["UPLOAD_FOLDER"], current_app.config["BACKUP_FOLDER"])
     write_audit("respaldar", "respaldo", result["archivo"], {"creado_en": result["creado_en"], "conteos": result["conteos"]})
     db.session.commit()
     return jsonify({"copia": result}), 201

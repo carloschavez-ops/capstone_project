@@ -45,7 +45,7 @@ def maintenance_lock(data_dir):
                 import fcntl
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as error:
-            raise ValueError("El servicio está en ejecución o hay otro mantenimiento. Detén el servidor antes de restaurar.") from error
+            raise ValueError("El servicio está en ejecución o hay otro mantenimiento. Detén el servidor antes de ejecutar este mantenimiento.") from error
         try:
             yield
         finally:

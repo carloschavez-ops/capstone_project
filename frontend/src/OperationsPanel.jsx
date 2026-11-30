@@ -121,14 +121,15 @@ function Backups() {
   const resource = useResource('/api/admin/backups')
   const action = useAction(resource.reload)
   return <>
-    <h2>Respaldo y recuperación</h2><p>Las copias incluyen SQLite e imágenes subidas. Guarda una copia descargada en otro equipo o almacenamiento privado.</p>
+    <h2>Respaldo y recuperación</h2><p>Las copias descargables incluyen los datos y las imágenes subidas. Guarda una copia en otro equipo o almacenamiento privado.</p>
+    {resource.data?.base_datos === 'postgresql' && <p>La aplicación está conectada a PostgreSQL. El ZIP exporta una instantánea en SQLite para su verificación y traslado. Esta lista muestra las copias disponibles en la instancia actual.</p>}
     <Feedback resource={resource} action={action} />
     {resource.data?.alerta && <p className="ops-warning" role="status">{resource.data.alerta}</p>}
     <div className="ops-actions"><button disabled={action.busy} onClick={() => action.run(() => apiJson('/api/admin/backups', { method: 'POST' }), 'Copia creada. Verifica su recuperación y descárgala.')}>{action.busy ? 'Procesando…' : 'Crear copia ahora'}</button><button disabled={action.busy} onClick={resource.reload}>Actualizar</button></div>
     <p>Metas: antigüedad máxima de la copia de 24 horas y recuperación en 2 horas. La prueba mide una restauración local aislada; el tiempo de un incidente depende también de la operación del servidor.</p>
     <div className="ops-table-wrap"><table><thead><tr><th>Copia</th><th>Antigüedad</th><th>Recuperación de prueba</th><th>Acciones</th></tr></thead><tbody>{resource.data?.copias.map((copy) => <tr key={copy.archivo}><td><strong>{formatDate(copy.creado_en)}</strong><br /><small>{copy.archivo}</small><br />{copy.bytes ? `${(copy.bytes / 1024 / 1024).toFixed(2)} MB` : copy.error}</td><td>{copy.antiguedad_horas ?? '—'} h<br />{copy.cumple_rpo ? 'Dentro de la meta' : 'Fuera de la meta'}</td><td>{copy.verificacion ? <>{formatDate(copy.verificacion.verificado_en)}<br />{copy.verificacion.rto_segundos} segundos<br />{copy.verificacion.conteos.pedidos} pedidos y {copy.verificacion.imagenes} imágenes recuperados<br />RPO al verificar: {copy.verificacion.rpo_horas} h</> : 'Sin verificar'}</td><td><div className="ops-actions"><a className="ops-link" href={`/api/admin/backups/${encodeURIComponent(copy.archivo)}/download`}>Descargar ZIP</a><button disabled={action.busy || !!copy.error} onClick={() => action.run(() => apiJson(`/api/admin/backups/${encodeURIComponent(copy.archivo)}/verify`, { method: 'POST' }), 'Restauración de prueba terminada. Consulta las mediciones en la tabla.')}>Verificar recuperación</button></div></td></tr>)}</tbody></table></div>
     {!resource.loading && !resource.data?.copias.length && <p>Todavía no hay copias.</p>}
-    <h3>Restauración del servicio</h3><p>El responsable técnico debe detener el servidor y usar el procedimiento de recuperación del manual de operación. La herramienta verifica la copia, conserva los originales e invalida las sesiones anteriores. La pantalla de verificación no reemplaza los datos en uso.</p>
+    <h3>Restauración del servicio</h3><p>El responsable técnico debe detener el servidor y seguir el procedimiento de recuperación del manual de operación. Para PostgreSQL, se puede importar la instantánea en un destino vacío con la herramienta de traslado a Supabase.</p>
   </>
 }
 

@@ -10,6 +10,7 @@ from backend.models import ConfiguracionDB, InventarioDB, PedidoDB
 from backend.inventory_models import MovimientoStockDB, RecetaConsumoDB
 from backend.operations import requires, payload
 from backend.demo_recipes import menu_portions
+from backend.database import begin_write
 
 
 recipes = Blueprint("recipes", __name__, url_prefix="/api/admin")
@@ -40,12 +41,6 @@ def convert_quantity(value, source, destination):
     if not math.isfinite(converted) or converted > 1000000000:
         raise ValueError("La cantidad supera el límite de inventario de 1000000000 unidades base.")
     return round(converted, 6)
-
-
-def begin_write():
-    connection = db.session.connection()
-    if db.engine.dialect.name == "sqlite" and not connection.connection.driver_connection.in_transaction:
-        connection.exec_driver_sql("BEGIN IMMEDIATE")
 
 
 def normalized(value):

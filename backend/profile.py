@@ -2,7 +2,6 @@
 
 import re
 import uuid
-from pathlib import Path
 
 from flask import Blueprint, current_app, jsonify, request, session
 from sqlalchemy.exc import IntegrityError
@@ -12,6 +11,7 @@ from backend.inventory import begin_write
 from backend.models import UsuarioDB
 from backend.permissions import ROLE_PERMISSIONS, WAITER_EMAIL, current_user
 from modelos import db
+from backend.uploads import discard_upload, save_upload
 
 
 profile = Blueprint("profile", __name__, url_prefix="/api/profile")
@@ -90,11 +90,9 @@ def update_profile():
     new_file = None
     try:
         if photo_content is not None:
-            folder = Path(current_app.config["UPLOAD_FOLDER"])
-            folder.mkdir(parents=True, exist_ok=True)
-            new_file = folder / f"perfil-{uuid.uuid4().hex}.{extension}"
-            new_file.write_bytes(photo_content)
-            user.foto_perfil = f"/api/uploads/{new_file.name}"
+            new_file = f"perfil-{uuid.uuid4().hex}.{extension}"
+            save_upload(photo_content, new_file)
+            user.foto_perfil = f"/api/uploads/{new_file}"
         elif remove_photo:
             user.foto_perfil = ""
         user.nombre = name
@@ -108,7 +106,7 @@ def update_profile():
         db.session.rollback()
         if new_file:
             try:
-                new_file.unlink(missing_ok=True)
+                discard_upload(new_file)
             except OSError:
                 current_app.logger.warning("No se pudo retirar una foto de perfil incompleta.")
         if isinstance(error, IntegrityError):

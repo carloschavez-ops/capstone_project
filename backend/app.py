@@ -10,7 +10,7 @@ from pathlib import Path
 
 from flask import Flask, current_app, g, has_request_context, jsonify, request, send_from_directory, session
 from sqlalchemy import inspect, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from data import (
@@ -35,6 +35,8 @@ from backend import audit  # Registra auditoría ORM en la misma transacción.
 from backend.permissions import ROLE_PERMISSIONS, WAITER_EMAIL, current_user, install_permissions, operational_permission, permission_error
 from backend.inventory_models import PagoDB, MovimientoStockDB, RecetaConsumoDB
 from backend.security import IntentoAccesoDB, login_limit, record_login, start_session
+from backend.database import configure_engine, configured_database, engine_options, install_database_lock, protect_database_api, startup_lock
+from backend.uploads import save_upload, uploaded_response
 
 
 ADMIN_EMAIL = "pizzapronto@gmail.com"
@@ -277,8 +279,10 @@ def create_app(database_uri=None, config=None):
                 pass
         secret = secret_path.read_text(encoding="utf-8").strip()
     database_path = instance_dir / "pizza_pronto.db"
+    connection_url = configured_database(database_uri, f"sqlite:///{database_path.as_posix()}")
     app.config.update(
-        SQLALCHEMY_DATABASE_URI=database_uri or f"sqlite:///{database_path.as_posix()}",
+        SQLALCHEMY_DATABASE_URI=connection_url,
+        SQLALCHEMY_ENGINE_OPTIONS=engine_options(connection_url),
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         JSON_AS_ASCII=False,
         DEBUG=False,
@@ -307,12 +311,15 @@ def create_app(database_uri=None, config=None):
     db.init_app(app)
 
     with app.app_context():
+        configure_engine(db.engine)
+    with app.app_context(), startup_lock():
         db.create_all()
+        protect_database_api()
         user_columns = {column["name"] for column in inspect(db.engine).get_columns("usuarios")}
         if "rol" not in user_columns:
             with db.engine.begin() as connection:
                 connection.execute(text("ALTER TABLE usuarios ADD COLUMN rol VARCHAR(20) NOT NULL DEFAULT 'cliente'"))
-        for column_name, column_type in {"activo": "BOOLEAN NOT NULL DEFAULT 1",
+        for column_name, column_type in {"activo": "BOOLEAN NOT NULL DEFAULT TRUE",
                                         "session_version": "INTEGER NOT NULL DEFAULT 1",
                                         "foto_perfil": "VARCHAR(300) NOT NULL DEFAULT ''"}.items():
             if column_name not in user_columns:
@@ -426,10 +433,10 @@ def create_app(database_uri=None, config=None):
         if not database_uri:
             from backend.staff_bootstrap import ensure_staff_accounts
             ensure_staff_accounts(instance_dir, app.logger)
-
     app.config["INITIALIZING"] = False
     from backend.security import install_security
     from backend.operations import operations
+    install_database_lock(app)
     install_security(app)
     install_permissions(app)
     app.register_blueprint(operations)
@@ -500,6 +507,11 @@ def create_app(database_uri=None, config=None):
 
     @app.get("/api/health")
     def health():
+        try:
+            db.session.execute(text("SELECT 1"))
+        except SQLAlchemyError:
+            db.session.rollback()
+            return jsonify({"ok": False, "service": "pizza-pronto-api"}), 503
         return jsonify({"ok": True, "service": "pizza-pronto-api"})
 
     @app.get("/api/auth/me")
@@ -586,6 +598,7 @@ def create_app(database_uri=None, config=None):
 
     @app.get("/api/catalog")
     def catalog():
+        cargar_desde_bd()
         return jsonify({
             "pizzas": [pizza for pizza in PIZZAS if pizza.get("activo", True)],
             "menu_items": [
@@ -655,8 +668,7 @@ def create_app(database_uri=None, config=None):
         slug = re.sub(r"[^a-z0-9]+", "-", slug.lower()).strip("-") or "pizza"
         item_id = f"pizza-admin-{slug}-{uuid.uuid4().hex[:8]}"
         filename = f"{uuid.uuid4().hex}.{extension}"
-        os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
-        image.save(os.path.join(app.config["UPLOAD_FOLDER"], filename))
+        save_upload(image.read(), filename)
         ingredient_names = [line.strip() for line in ingredient_text.splitlines() if line.strip()]
         next_order = db.session.query(db.func.max(MenuItemDB.orden)).filter_by(categoria="Pizzas").scalar() or 0
         pizza = MenuItemDB(
@@ -686,7 +698,7 @@ def create_app(database_uri=None, config=None):
 
     @app.get("/api/uploads/<path:filename>")
     def uploaded_image(filename):
-        return send_from_directory(app.config["UPLOAD_FOLDER"], filename)
+        return uploaded_response(filename)
 
     @app.get("/api/admin/orders")
     def admin_orders():
@@ -1158,8 +1170,7 @@ def create_app(database_uri=None, config=None):
             if extension not in ALLOWED_IMAGE_EXTENSIONS:
                 return jsonify({"error": "La imagen debe ser JPG, PNG o WEBP."}), 400
             filename = f"{uuid.uuid4().hex}.{extension}"
-            os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
-            image.save(os.path.join(app.config["UPLOAD_FOLDER"], filename))
+            save_upload(image.read(), filename)
             pizza.imagen = f"/api/uploads/{filename}"
         elif payload.get("imagen"):
             pizza.imagen = str(payload["imagen"]).strip()
@@ -1213,8 +1224,7 @@ def create_app(database_uri=None, config=None):
             if extension not in ALLOWED_IMAGE_EXTENSIONS:
                 return jsonify({"error": "La imagen debe ser JPG, PNG o WEBP."}), 400
             filename = f"{uuid.uuid4().hex}.{extension}"
-            os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
-            image.save(os.path.join(app.config["UPLOAD_FOLDER"], filename))
+            save_upload(image.read(), filename)
             item.imagen = f"/api/uploads/{filename}"
         elif payload.get("imagen"):
             item.imagen = str(payload["imagen"]).strip()
@@ -1328,6 +1338,7 @@ def create_app(database_uri=None, config=None):
         if not has_valid_session():
             return jsonify({"error": "Inicia sesión o continúa como invitado para pedir."}), 401
         account = current_account()
+        cargar_desde_bd()
         payload = request.get_json(silent=True) or {}
         customer = payload.get("cliente") or {}
         customer, customer_error = normalize_customer(customer)

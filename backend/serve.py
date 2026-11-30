@@ -1,4 +1,4 @@
-"""HU17: servidor WSGI de un proceso, sin depurador y con persistencia SQLite."""
+"""Servidor WSGI para Render, con PostgreSQL remoto o SQLite local."""
 
 import os
 
